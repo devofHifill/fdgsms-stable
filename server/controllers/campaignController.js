@@ -101,7 +101,9 @@ export async function createCampaign(req, res) {
 
     const campaign = await Campaign.create({
       name: String(name).trim(),
-      isActive: typeof isActive === "boolean" ? isActive : true,
+      // Default OFF. A campaign sends real texts, so one created without an
+      // explicit isActive must not start sending on its own.
+      isActive: typeof isActive === "boolean" ? isActive : false,
       steps: normalized.steps,
       schedule: parsedSchedule.schedule,
       gap: campaignGap,

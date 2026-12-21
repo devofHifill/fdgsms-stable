@@ -35,7 +35,8 @@ const campaignSchema = new mongoose.Schema(
     },
     isActive: {
       type: Boolean,
-      default: true,
+      // Off by default: sending starts only when someone turns it on.
+      default: false,
     },
     steps: {
       type: [campaignStepSchema],
