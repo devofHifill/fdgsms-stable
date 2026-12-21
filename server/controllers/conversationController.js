@@ -20,9 +20,23 @@ import Contact from "../models/Contact.js";
 
 export async function getConversations(req, res) {
   try {
-    const items = await Conversation.find()
-      .sort({ lastMessageAt: -1 })
-      .lean();
+    // `limit` is optional and capped. Callers that need the whole list (the
+    // Inbox sidebar) omit it and still get every conversation; callers that
+    // only need a preview (the Dashboard) pass a small limit and read `total`
+    // instead of counting rows.
+    const rawLimit = Number(req.query.limit);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(Math.trunc(rawLimit), 500)
+        : 0;
+
+    const query = Conversation.find().sort({ lastMessageAt: -1 });
+    if (limit) query.limit(limit);
+
+    const [items, total] = await Promise.all([
+      query.lean(),
+      Conversation.countDocuments(),
+    ]);
 
     const contactIds = items.map((c) => c.contactId);
 
@@ -54,7 +68,7 @@ export async function getConversations(req, res) {
       };
     });
 
-    return res.json({ items: enriched });
+    return res.json({ items: enriched, total });
   } catch (error) {
     console.error("getConversations error:", error);
     res.status(500).json({ message: "Failed to fetch conversations" });

@@ -62,8 +62,11 @@ export default function DashboardPage() {
     async function load() {
       const results = await Promise.allSettled([
         apiFetch("/contacts?page=1&limit=1"),
-        apiFetch("/enrollments"),
-        apiFetch("/conversations"),
+        // Ask for a single row: these cards need the server's totals, not the
+        // contents of a page. /enrollments returns `stats` counted across every
+        // enrollment, and /conversations returns `total`.
+        apiFetch("/enrollments?page=1&limit=1"),
+        apiFetch("/conversations?limit=4"),
         apiFetch("/campaigns"),
       ]);
 
@@ -76,15 +79,16 @@ export default function DashboardPage() {
           (contactsR.value?.items?.length || 0);
       }
       if (enrollR.status === "fulfilled") {
-        const items = enrollR.value?.items || [];
-        next.enrollTotal = items.length;
-        next.active = items.filter((x) => x.status === "active").length;
-        next.completed = items.filter((x) => x.status === "completed").length;
-        next.stopped = items.filter((x) => x.status === "stopped").length;
+        const stats = enrollR.value?.stats || {};
+        next.enrollTotal =
+          stats.total ?? enrollR.value?.pagination?.total ?? 0;
+        next.active = stats.active || 0;
+        next.completed = stats.completed || 0;
+        next.stopped = stats.stopped || 0;
       }
       if (convoR.status === "fulfilled") {
         const items = convoR.value?.items || [];
-        next.conversations = items.length;
+        next.conversations = convoR.value?.total ?? items.length;
         setRecent(items.slice(0, 4));
       }
       if (campR.status === "fulfilled") {
@@ -172,11 +176,11 @@ export default function DashboardPage() {
                   <div
                     className={`bar ${c.cls}`}
                     style={{ height: `${Math.max(c.pct, 4)}%` }}
-                    title={`${c.value}`}
+                    title={`${c.value.toLocaleString()}`}
                   />
                 </div>
                 <span className="bar-label">
-                  {c.label} · {c.value}
+                  {c.label} · {c.value.toLocaleString()}
                 </span>
               </div>
             ))}

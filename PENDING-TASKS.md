@@ -34,7 +34,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
 | P16 | Forgot password / password reset | Not implemented at all; a lost password means editing `.env` on the VPS | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
-| P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ⬜ | | |
+| P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | 🟨 | `fix/dashboard-counts` | #90 |
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ⬜ | | |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ⬜ | | |
 | P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ⬜ | | |
@@ -296,6 +296,15 @@ counting rows in the browser; `enrollmentController.js:341` already builds exact
 **Also on the same page:** the Conversations stat is `items.length` too, and `/conversations`
 takes no pagination at all, so every dashboard load downloads all 942 conversations to count
 them. Worth a count endpoint while this is open.
+
+**Done on `fix/dashboard-counts` (2026-12-21).** The Dashboard now asks for
+`/enrollments?page=1&limit=1` and reads the server's `stats` block, which is already counted
+across every enrollment, so the four stat cards and the chart all come from the database rather
+than from a page of rows. `getConversations` took an optional, capped `limit` and now returns
+`total`; the Inbox omits `limit` and still gets the whole list, while the Dashboard asks for 4 and
+reads `total`. Bar-chart labels are thousands-separated, since the numbers are now three orders
+larger. Verified locally against 265 seeded enrollments: before, 25 total and a 25/0/0 split;
+after, 265 with the true 40/153/72. Seeded rows were deleted afterwards.
 
 ### P19. Layout overflow, and an icon that renders invisible
 Three CSS problems found in the 2026-12-21 review. Small, unrelated to each other, grouped because
