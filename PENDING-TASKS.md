@@ -3,6 +3,9 @@
 Created 2026-11-27, after the campaign plan (C1–C7) was finished. Work that's known but not
 started. Each task gets its own branch when it starts, like the fix plan and the campaign plan.
 
+P6–P13 added 2026-12-21 (inbox, enrollments, import and safety). Two more were looked at and
+not taken up — see "Looked at, not taken up" at the end.
+
 **Status key:** ⬜ To do · 🟨 In progress · ✅ Done (on main) · ⏸ Waiting on a decision
 
 ## Tracker
@@ -14,8 +17,16 @@ started. Each task gets its own branch when it starts, like the fix plan and the
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
+| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ⬜ | | |
+| P7 | Status filter on the Enrollments page | No way to see just the active / stopped / replied ones | ⬜ | | |
+| P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
+| P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
+| P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ⬜ | | |
+| P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
+| P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ⬜ | | |
+| P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 
-**Progress:** 0 / 5 done
+**Progress:** 0 / 13 done
 
 ## Details
 
@@ -61,3 +72,114 @@ delivery test. It's paused and has 1 contact (the test number) who finished both
 
 **Plan:** delete it from the Campaigns page when its report is no longer needed. Its 2 texts
 ($0.0166) stay in message history.
+
+### P6. Show links and images in the inbox
+Two separate problems behind one symptom — a text that was a link or a picture looks blank or dead
+in the inbox.
+
+- **Links aren't clickable.** `MessageBubble.jsx` prints the body as plain text, so a URL shows but
+  can't be opened. Small fix: turn URLs into links (open in a new tab, `rel="noopener noreferrer"`),
+  and do the same for the preview line in `ChatItem.jsx`.
+- **Pictures are never saved.** There's no `NumMedia` / `MediaUrl` handling anywhere in the server
+  and no media field on `SMSMessage`, so an inbound MMS arrives with an empty `Body` and renders as
+  an empty bubble. The picture isn't lost in the UI — it was never stored.
+
+**Plan:** do the link fix first (it's an hour). Then the picture side: read `NumMedia` /
+`MediaUrl{n}` / content types in `webhookController`, store them on `SMSMessage`, and show them in
+the bubble with the text.
+
+**To decide:** Twilio's media URLs need the account credentials and expire, so either the API
+proxies them per request (nothing stored on our side, breaks if Twilio deletes the media) or the
+webhook downloads each file into `uploads/` (works forever, uses disk, needs a size cap). Proxying
+is less work; downloading is safer for the record. Also worth knowing: sending pictures costs more
+per message than plain texts, if outbound MMS is ever wanted too.
+
+### P7. Status filter on the Enrollments page
+Enrollments can be `active`, `paused`, `completed`, `stopped`, `replied` or `failed`, and the page
+shows all of them mixed together. The only dropdown there is page size.
+
+**Plan:** front-end only — the API already takes `?status=`
+(`enrollmentController.js:312`). Add a status dropdown next to the page-size one and pass it
+through, reset to page 1 when it changes.
+
+### P8. "Imported but not enrolled" view
+After an import there's no way to see which contacts never ended up in a campaign — they're mixed
+in with everyone else on Contacts.
+
+**Plan:** a filter that lists contacts with no enrollment rows at all, with their upload batch and
+import date, so they can be selected and enrolled from there.
+
+**To decide:** where it lives — a filter on the Contacts page, a tab on the Upload page (there's
+already an `UploadBatch` model, so it could be per-import), or its own page.
+
+### P9. Edit a contact's first name
+A first name that came in wrong from a spreadsheet can't be corrected afterwards, and campaign
+texts use it, so every step goes out with the wrong name.
+
+**Plan:** make the first name editable on the contact (Contacts page / contact detail), and
+recompute `fullName` from first + last when it changes, the way the import does
+(`contactImportController.js:39`). Log the change like other edits.
+
+**To decide:** whether the last name and full name should be editable at the same time.
+
+### P10. Import: first name = first word only
+Imports keep whatever is in the name column, so "Mary Ann Fletcher" or "John (Owner)" becomes the
+first name and the text reads wrong.
+
+**Plan:** in `contactImportController`, take only the first word of the first-name field (trim,
+split on whitespace), keeping the rest for the full name.
+
+**To decide:** new imports only, or also a one-time pass over the contacts already in the
+database. A backfill would change names on contacts that are mid-campaign, so later steps would
+start using the corrected name — fine, but worth saying out loud.
+
+### P11. Date filter in the inbox
+The inbox is one long list with no way to narrow it to a day or a range.
+
+**Plan:** server and client. `conversationController` takes no query parameters at all, so add
+`from` / `to` on the list endpoint (filtering on `lastMessageAt`), index if needed, then a date
+range control in the inbox. Decide whether it filters conversations by their last message or
+filters the messages inside an open conversation — probably both, eventually.
+
+### P12. Stop a campaign from starting new contacts
+Today there's Stop (final, ends it for everyone — C5) and Pause (`isActive: false`, stops
+everything including people mid-sequence). There's no "let the people already in it finish, but
+don't start anyone new".
+
+**Plan:** that behaviour already exists — `Campaign.state: "finishing"` means exactly "no new
+contacts; in-progress contacts finish their steps", and `automationWorker.js:256` already honours
+it. Right now nothing but `campaignScheduleService` can set it, and only for `end_date` or
+`contacts_ran_out`. So: add a button that sets `state: "finishing"` with
+`finishingReason: "manual"`, show it on the campaign card, and allow going back to `running`
+(`campaignController.js:197` already un-finishes an end-date campaign, so follow that).
+
+### P13. Low Twilio balance guard
+Nothing in the server reads the Twilio account balance. When it runs out, campaigns keep trying
+and every send fails.
+
+**Plan:** read the balance (Twilio's Balance API is free) on a schedule — the automation worker's
+run is the obvious place — and when it's under the limit, pause campaigns the same way the
+undelivered auto-pause does (`isActive: false` with a `pausedReason`), plus a system log. Limit
+configurable in Settings next to the other automation settings, default **$5**.
+
+**To decide:** whether campaigns resume by themselves once the balance is topped up or have to be
+resumed by hand (auto-resume is friendlier but can restart sending unattended), and whether
+anything should be sent out when it trips — there's no email or alerting in the app today, so a
+system log plus a banner may be all there is.
+
+## Looked at, not taken up
+
+Two reported items turned out to be working as built. Recorded here so they don't get re-raised.
+
+- **Step 2 is skipped when the contact replies to step 1.** This is deliberate. An inbound text
+  that isn't STOP/START sets every active enrollment for that contact to `stopped` with
+  `stopReason: "replied"` (`webhookController.js:216`), and the campaign report's reply rate counts
+  exactly that (`campaignReportController.js:73`). The AI reply worker then handles the
+  conversation, so sending step 2 as well would text someone mid-conversation. Changing it would
+  need a decision on scope (all campaigns, per campaign, or only some kinds of reply).
+- **Stop a campaign after N undelivered texts.** Already built in C1 (Q7b):
+  `AutomationSettings.autoPause` `{ enabled: true, afterUndeliveredInARow: 10 }`, with
+  `Campaign.consecutiveUndelivered` and `autoPausedAt`. It is not shown anywhere in the client, so
+  it runs on the default of 10 in a row (a delivered text resets the count) and can't be changed
+  from the UI. If the count should be a running total rather than consecutive, or should be
+  editable in Settings, that's a new task.
