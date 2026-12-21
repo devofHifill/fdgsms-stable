@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2, MailOpen, Mail, Tag, Download } from "lucide-react";
 import { apiFetch } from "../services/api";
 import AppLayout from "../components/AppLayout";
+import { useTimeZone } from "../context/TimezoneContext";
+import { dayKey, formatTime, formatDate, formatDateTime } from "../utils/timezones";
 
 function isNearBottom(element, threshold = 120) {
   if (!element) return true;
@@ -49,52 +51,47 @@ function avatarColor(name) {
   return `linear-gradient(135deg, hsl(${hue} 55% 45%), hsl(${(hue + 26) % 360} 60% 34%))`;
 }
 
-function dayLabel(value) {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  const today = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
-  const same = (a, b) => a.toDateString() === b.toDateString();
-  if (same(d, today)) return "Today";
-  if (same(d, yesterday)) return "Yesterday";
-  return d.toLocaleDateString([], { day: "2-digit", month: "short", year: "numeric" });
+// Calendar day before the given one, worked out on the key itself so a DST
+// change cannot shift it (subtracting 24h sometimes lands on the same day).
+function previousDayKey(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+// "Today" / "Yesterday" are decided in the ACCOUNT zone (P23). Deciding them
+// in the browser's put a viewer on the far side of midnight into a different
+// day from the one the server recorded.
+function dayLabel(value, timeZone) {
+  const key = dayKey(value, timeZone);
+  if (!key) return "";
+  const todayKey = dayKey(new Date(), timeZone);
+  if (key === todayKey) return "Today";
+  if (key === previousDayKey(todayKey)) return "Yesterday";
+  return formatDate(value, timeZone, "");
 }
 
 // Conversation-list stamp. The column is narrow, so only today's rows show a
 // clock; anything older shows a date, which is the point — the list mixes
 // months and a bare "01:18 AM" gives no way to tell them apart.
-function listStamp(value) {
-  if (!value) return "";
+function listStamp(value, timeZone) {
+  const key = dayKey(value, timeZone);
+  if (!key) return "";
+  const todayKey = dayKey(new Date(), timeZone);
+  if (key === todayKey) return formatTime(value, timeZone, "");
+  if (key === previousDayKey(todayKey)) return "Yesterday";
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  const today = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
-  const same = (a, b) => a.toDateString() === b.toDateString();
-  if (same(d, today)) {
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (key.slice(0, 4) === todayKey.slice(0, 4)) {
+    return new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric", month: "short" }).format(d);
   }
-  if (same(d, yesterday)) return "Yesterday";
-  if (d.getFullYear() === today.getFullYear()) {
-    return d.toLocaleDateString([], { day: "numeric", month: "short" });
-  }
-  return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  return formatDate(value, timeZone, "");
 }
 
 // Full date and time, for the title of a stamp that had to be shortened.
-function fullStamp(value) {
+function fullStamp(value, timeZone) {
   if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString([], {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(value, timeZone, "");
 }
 
 // Twilio's own words for a message status are not meant for people reading an
@@ -190,6 +187,9 @@ const FILTERS = [
 ];
 
 export default function InboxPage() {
+  // Account timezone: day separators and stamps must agree with the server,
+  // which decides "today" in this zone.
+  const timeZone = useTimeZone();
   const [conversations, setConversations] = useState([]);
   const [active, setActive] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -871,7 +871,7 @@ export default function InboxPage() {
     const out = [];
     let lastDay = null;
     for (const m of messages) {
-      const label = dayLabel(m.createdAt);
+      const label = dayLabel(m.createdAt, timeZone);
       if (label && label !== lastDay) {
         out.push({ type: "sep", key: `sep-${label}-${m._id}`, label });
         lastDay = label;
@@ -879,7 +879,9 @@ export default function InboxPage() {
       out.push({ type: "msg", key: m._id, message: m });
     }
     return out;
-  }, [messages]);
+    // timeZone matters: it arrives from /settings after the first render, and
+    // the separators ("Today", "Yesterday", a date) are computed in it.
+  }, [messages, timeZone]);
 
   const composer = smsInfo(text);
   const optedOut = active?.contact?.status === "opted_out";
@@ -1023,11 +1025,11 @@ export default function InboxPage() {
                       <span className="conv-name">
                         {c.contact?.fullName || "Unknown"}
                       </span>
-                      <span className="conv-time" title={fullStamp(c.lastMessageAt)}>
+                      <span className="conv-time" title={fullStamp(c.lastMessageAt, timeZone)}>
                         {unread > 0 ? (
                           <span className="conv-unread">{unread}</span>
                         ) : null}
-                        {listStamp(c.lastMessageAt)}
+                        {listStamp(c.lastMessageAt, timeZone)}
                       </span>
                     </span>
                     <span className="conv-preview">
@@ -1155,11 +1157,8 @@ export default function InboxPage() {
                           {item.message.stepNumber ? (
                             <span>Step {item.message.stepNumber}</span>
                           ) : null}
-                          <span title={fullStamp(item.message.createdAt)}>
-                            {new Date(item.message.createdAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                          <span title={fullStamp(item.message.createdAt, timeZone)}>
+                            {formatTime(item.message.createdAt, timeZone, "")}
                           </span>
                           {item.message.direction === "outbound" && item.message.status ? (
                             <span

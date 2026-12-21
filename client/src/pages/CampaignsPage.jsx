@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../services/api";
 import AppLayout from "../components/AppLayout";
+import { useTimeZone } from "../context/TimezoneContext";
 
 function createEmptyStep(stepNumber = 1) {
   return {
@@ -155,7 +156,10 @@ export default function CampaignsPage() {
   });
   // Settings needed to explain the gap: minimum gap + sending window length.
   const [pace, setPace] = useState({ minGap: { value: 5, unit: "seconds" }, windowHours: 12 });
-  const [accountTz, setAccountTz] = useState("America/New_York");
+  // One source of truth for the zone (P23): the provider loads it once and
+  // every page follows a change in Settings without a reload. This page used
+  // to keep its own copy from its own /settings call.
+  const accountTz = useTimeZone();
   // Campaign plan C3: platform daily SMS limit and how much of it is used today.
   const [platform, setPlatform] = useState({ limit: null, today: 0 });
 
@@ -240,7 +244,6 @@ export default function CampaignsPage() {
         const end = Number(s.sendingWindow?.endHour ?? 18);
         const windowHours = start === end ? 24 : (end - start + 24) % 24;
         setPace({ minGap: s.minCampaignGap || { value: 5, unit: "seconds" }, windowHours });
-        if (s.timezone) setAccountTz(s.timezone);
         setPlatform({ limit: s.platformDailySmsLimit ?? null, today: Number(s.todaySmsCount) || 0 });
       })
       .catch(() => {});

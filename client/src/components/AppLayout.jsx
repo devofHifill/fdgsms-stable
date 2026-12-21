@@ -3,12 +3,11 @@ import { NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { apiFetch } from "../services/api";
 import {
-  DEFAULT_TIMEZONE,
-  SETTINGS_SAVED_EVENT,
   timezoneLabel,
   clockText,
   zoneAbbreviation,
 } from "../utils/timezones";
+import { useTimeZone } from "../context/TimezoneContext";
 
 /* Inline icons (no external icon-lib version risk) */
 const PATHS = {
@@ -90,31 +89,14 @@ export default function AppLayout({ children }) {
   const [unread, setUnread] = useState(0);
 
   // On-screen clock in the account timezone (Settings → Timezone), so the
-  // campaign sending window is easy to read against the current time.
-  const [timeZone, setTimeZone] = useState(DEFAULT_TIMEZONE);
+  // campaign sending window is easy to read against the current time. The zone
+  // itself comes from TimezoneProvider, which loads it once for the whole app.
+  const timeZone = useTimeZone();
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    let alive = true;
-    apiFetch("/settings")
-      .then((s) => {
-        if (alive && s?.timezone) setTimeZone(s.timezone);
-      })
-      .catch(() => {
-        /* keep the default */
-      });
-
-    function onSaved(e) {
-      if (e?.detail?.timezone) setTimeZone(e.detail.timezone);
-    }
-    window.addEventListener(SETTINGS_SAVED_EVENT, onSaved);
-
     const id = setInterval(() => setNow(new Date()), 15000);
-    return () => {
-      alive = false;
-      window.removeEventListener(SETTINGS_SAVED_EVENT, onSaved);
-      clearInterval(id);
-    };
+    return () => clearInterval(id);
   }, []);
 
   const zoneShort = zoneAbbreviation(now, timeZone);
