@@ -35,7 +35,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P16 | Forgot password / password reset | Not implemented at all; a lost password means editing `.env` on the VPS | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ⬜ | | |
-| P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ⬜ | | |
+| P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | 🟨 | `fix/layout-overflow-and-icons` | |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ⬜ | | |
 | P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ⬜ | | |
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ⬜ | | |
@@ -316,6 +316,32 @@ they're all one afternoon.
 - **Icon buttons with no accessible name** — 13 of the 20 buttons on the Inbox announce as just
   "button" to a screen reader. Mostly icon-only buttons missing an `aria-label`. Same markup pass
   as the item above it, so it belongs here rather than on its own.
+
+**Done on `fix/layout-overflow-and-icons` (2026-12-21).** Measuring each one first changed three
+of the four diagnoses:
+
+- **The toggle.** Not a shrinking flex child. `.chat-panel button` is specificity (0,1,1) and
+  beat `.ctx-toggle` at (0,1,0), so it imposed `padding: 10px 16px` on a 34px button, leaving a
+  0px content box — hence the 0.4px icon. The same loss also overrode `display: none`, so the
+  button was showing at *every* width, not only ≤1280px where the drawer exists. Scoping the
+  rules to `.chat-header-actions .ctx-toggle` fixes both: the icon measures 16×16 below 1280px
+  and the button is correctly absent above it.
+- **The sidebar.** `.conv-main` already had `min-width: 0` and `.conv-preview` already had the
+  ellipsis rules — but `.conv-preview` is a `<span>`, and `overflow`/`text-overflow` do nothing
+  on an inline box. One long preview took the sidebar's scroll width to 1059px; with
+  `display: block` it stays at 339px and the text clips.
+- **Contacts/Enrollments.** The `.table-scroll` wrapper alone was not enough: the real cause was
+  grid blowout, since grid items default to `min-width: auto`, so the card could not shrink.
+  Needed `minmax(0, 1fr)` on the layout plus `min-width: 0` on the cards. **Logs** shares that
+  layout rule and so was wrapped too, to keep the change safe.
+- **Accessible names.** The unnamed buttons were the conversation rows themselves, not icon-only
+  buttons — every icon button in the bulk bar already carries visible text. Each row now has an
+  `aria-label` naming the contact and any unread count.
+
+Still open, deliberately: each conversation row is a `<button>` with a checkbox nested inside it,
+which is invalid and a real a11y problem, but restructuring it is more than a CSS pass. The same
+`.chat-panel button` over-reach also overrides `.conversation`'s own padding; left alone because
+changing it moves visible spacing.
 
 ### P20. Dates on inbox timestamps, and plain-English statuses
 Two wording/format problems in the Inbox that make it harder to read than it needs to be.

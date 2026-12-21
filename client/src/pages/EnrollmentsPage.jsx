@@ -169,6 +169,7 @@ export default function EnrollmentsPage() {
               <p>Loading enrollments...</p>
             ) : enrollments.length ? (
               <>
+              <div className="table-scroll">
               <table className="enrollments-table">
                 <thead>
                   <tr>
@@ -210,6 +211,7 @@ export default function EnrollmentsPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
 
               <div className="pagination-bar">
                 <button
