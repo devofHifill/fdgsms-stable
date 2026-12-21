@@ -30,7 +30,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ⬜ | | |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
-| P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ⬜ | | |
+| P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | 🟨 | `fix/ai-reply-sending-window` | |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
 | P16 | Forgot password / password reset | Not implemented at all; a lost password means editing `.env` on the VPS | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
@@ -210,6 +210,39 @@ being dropped.
 - **Drafts are not sends.** In `draft` / `hybrid` mode the AI only writes a draft for a human to
   approve. Generating a draft at 2am is harmless — only the actual send needs gating. Worth making
   sure the check sits on the send, not on the generation.
+
+**Done on `fix/ai-reply-sending-window` (2026-12-21).** All three questions answered as the
+ticket leaned.
+
+**Hold, with a cap of 24 hours.** Not 12: a text at 7pm against a 9–18 window waits 14 hours
+until the next morning, which is the ordinary overnight case and must survive. The cap exists
+for jobs stranded by something larger, like AI being switched off over a weekend.
+
+**The Automation window, not hours of its own.** Adding AI hours would mean a settings field
+with no UI behind it — half a feature. The existing window is the conservative default, and
+giving the AI a wider one later is a small change on top of this.
+
+**Gated on the send, in two places.** Drafts and escalations return before either gate, so a
+2am draft is still written for the morning. The second gate sits on the send itself. The first
+is a cost guard: in `auto` mode every reply is a send, so generating while the window is shut
+would pay for an answer that cannot be used — that one check happens before the AI call.
+
+Mechanically: a new `deferredUntil` on `AiReplyJob`, set to the next window opening, with the
+worker's candidate query ignoring jobs whose time has not come — otherwise a held job would be
+re-claimed on every poll. A hold gives back the attempt that claiming consumed, so a text
+arriving overnight still has its full retry budget in the morning. `getAutomationSettings` moved
+out of `automationWorker` into a service, since importing one worker from another would have
+been the wrong shape, and the comment there claiming "AI replies are not limited by it" is now
+false and was corrected.
+
+The decision itself is a pure function in `services/ai/sendWindow.js` with 9 tests covering 2am,
+the overnight wait, the cap, 24-hour and overnight windows, the account zone against the server's
+UTC clock, and a DST crossing. 95 server tests pass. Verified against local Mongo that a job
+deferred into the future is skipped while null and past ones are picked up, and that the server
+boots and cycles both workers with no errors.
+
+**Not covered:** no end-to-end run of a real 2am reply — that needs Claude and Twilio
+credentials, which are blank locally on purpose.
 
 ### P15. Delivered per step in the report's "Per day" table
 The campaign report's **Per day** table has one "Step 1 delivered" column and nothing for the
