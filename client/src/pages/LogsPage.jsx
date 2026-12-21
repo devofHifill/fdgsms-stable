@@ -321,6 +321,7 @@ export default function LogsPage() {
               <p>Loading logs...</p>
             ) : logs.length ? (
               <>
+                <div className="table-scroll">
                 <table className="logs-table">
                   <thead>
                     <tr>
@@ -358,6 +359,7 @@ export default function LogsPage() {
                     ))}
                   </tbody>
                 </table>
+                </div>
 
                 <div className="pagination-bar">
                   <button

@@ -481,6 +481,7 @@ export default function ContactsPage() {
               <p>Loading contacts...</p>
             ) : (
               <>
+                <div className="table-scroll">
                 <table className="contacts-table">
                   <thead>
                     <tr>
@@ -558,6 +559,7 @@ export default function ContactsPage() {
                     )}
                   </tbody>
                 </table>
+                </div>
 
                 <div className="pagination-bar">
                   <button

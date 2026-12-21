@@ -873,6 +873,9 @@ export default function InboxPage() {
                   type="button"
                   className={`conversation ${active?._id === c._id ? "active" : ""} ${unread > 0 ? "is-unread" : ""} ${selectedIds.has(c.contactId) ? "is-selected" : ""}`}
                   onClick={() => handleSelect(c)}
+                  aria-label={`Open conversation with ${
+                    c.contact?.fullName || "unknown contact"
+                  }${unread > 0 ? `, ${unread} unread` : ""}`}
                 >
                   <span
                     className="conv-checkbox"
