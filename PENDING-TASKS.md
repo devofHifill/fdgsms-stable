@@ -9,6 +9,10 @@ at and not taken up — see "Looked at, not taken up" at the end.
 
 **Status key:** ⬜ To do · 🟨 In progress · ✅ Done (on main) · ⏸ Waiting on a decision
 
+> **Read `SAAS-DIRECTION.md` before picking anything up.** Turning the platform multi-tenant is
+> under discussion, and it changes which of these are worth doing now. That document lists which
+> tasks are worth doing anyway, which should wait, and which change shape entirely.
+
 ## Tracker
 
 | #  | Task | Why | Status | Branch | PR |
