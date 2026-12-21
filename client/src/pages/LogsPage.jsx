@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../services/api";
 import AppLayout from "../components/AppLayout";
+import { useTimeZone } from "../context/TimezoneContext";
+import { formatDateTime } from "../utils/timezones";
 
 const LEVEL_OPTIONS = [
   { label: "All Levels", value: "all" },
@@ -20,12 +22,6 @@ const CATEGORY_OPTIONS = [
   { label: "API", value: "api" },
   { label: "System", value: "system" },
 ];
-
-function formatDate(value) {
-  if (!value) return "-";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "-" : d.toLocaleString();
-}
 
 function cleanFilterValue(value) {
   return value && value !== "all" ? value : "";
@@ -69,6 +65,9 @@ function getEnrollmentDisplay(enrollment) {
 }
 
 export default function LogsPage() {
+  // Log times in the account timezone, so they line up with the clock in
+  // the sidebar and with what the server recorded.
+  const timeZone = useTimeZone();
   const [logs, setLogs] = useState([]);
   const [selectedLog, setSelectedLog] = useState(null);
   const [pagination, setPagination] = useState({
@@ -344,7 +343,7 @@ export default function LogsPage() {
                             : "log-row"
                         }
                       >
-                        <td>{formatDate(log.createdAt)}</td>
+                        <td>{formatDateTime(log.createdAt, timeZone)}</td>
 
                         <td>
                           <span className={`status-badge status-${log.level}`}>
@@ -414,7 +413,7 @@ export default function LogsPage() {
                 <div className="detail-grid">
                   <div>
                     <strong>Time</strong>
-                    <p>{formatDate(selectedLog.createdAt)}</p>
+                    <p>{formatDateTime(selectedLog.createdAt, timeZone)}</p>
                   </div>
 
                   <div>

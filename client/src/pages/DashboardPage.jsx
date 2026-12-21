@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { apiFetch } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import AppLayout from "../components/AppLayout";
+import { useTimeZone } from "../context/TimezoneContext";
+import { formatTime } from "../utils/timezones";
 import TwilioSpendCard from "../components/TwilioSpendCard";
 
 const PATHS = {
@@ -44,6 +46,8 @@ function avatarColor(name) {
 }
 
 export default function DashboardPage() {
+  // Account timezone, so these agree with the sidebar clock right above them.
+  const timeZone = useTimeZone();
   const { user } = useAuth();
 
   const [metrics, setMetrics] = useState({
@@ -240,12 +244,7 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <span className="conv-time">
-                  {c.lastMessageAt
-                    ? new Date(c.lastMessageAt).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })
-                    : ""}
+                  {formatTime(c.lastMessageAt, timeZone, "")}
                 </span>
               </div>
             ))

@@ -1,17 +1,14 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../services/api";
 import AppLayout from "../components/AppLayout";
+import { useTimeZone } from "../context/TimezoneContext";
+import { formatDateTime } from "../utils/timezones";
 
 const RANGES = [
   { value: 7, label: "Last 7 days" },
   { value: 30, label: "Last 30 days" },
   { value: 90, label: "Last 90 days" },
 ];
-
-function fmtWhen(v) {
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
-}
 
 function dotClass(level) {
   if (level === "error") return "audit-dot is-error";
@@ -20,6 +17,8 @@ function dotClass(level) {
 }
 
 export default function AiAnalyticsPage() {
+  // Account timezone, matching the sidebar clock and every other page.
+  const timeZone = useTimeZone();
   const [days, setDays] = useState(30);
   const [metrics, setMetrics] = useState(null);
   const [logs, setLogs] = useState([]);
@@ -178,7 +177,7 @@ export default function AiAnalyticsPage() {
                   <span className={dotClass(log.level)} />
                   <span className="ai-audit-event">{log.event}</span>
                   <span className="ai-audit-msg">{log.message}</span>
-                  <span className="ai-audit-when">{fmtWhen(log.createdAt)}</span>
+                  <span className="ai-audit-when">{formatDateTime(log.createdAt, timeZone, "")}</span>
                 </div>
               ))}
             </div>

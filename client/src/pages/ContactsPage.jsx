@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../services/api";
 import AppLayout from "../components/AppLayout";
+import { useTimeZone } from "../context/TimezoneContext";
+import { formatDate, formatDateTime } from "../utils/timezones";
 
 const STATUS_OPTIONS = [
   { label: "All", value: "all" },
@@ -58,6 +60,8 @@ function avatarColor(name) {
 }
 
 export default function ContactsPage() {
+  // Account timezone everywhere a time is shown.
+  const timeZone = useTimeZone();
   const [initialPageSize] = useState(loadSavedPageSize);
   const [contacts, setContacts] = useState([]);
   const [pagination, setPagination] = useState({
@@ -624,7 +628,7 @@ export default function ContactsPage() {
                     <strong>On the do-not-text list</strong>
                     <div>
                       Undelivered on{" "}
-                      {new Date(selectedContact.doNotText.since).toLocaleDateString()}
+                      {formatDate(selectedContact.doNotText.since, timeZone)}
                       {selectedContact.doNotText.errorMessage
                         ? ` — ${selectedContact.doNotText.errorMessage}`
                         : selectedContact.doNotText.errorCode
@@ -687,7 +691,7 @@ export default function ContactsPage() {
                           <div className="message-meta">
                             <span>{msg.status}</span>
                             <span>
-                              {new Date(msg.createdAt).toLocaleString()}
+                              {formatDateTime(msg.createdAt, timeZone)}
                             </span>
                           </div>
                         </div>

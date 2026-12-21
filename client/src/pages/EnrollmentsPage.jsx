@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../services/api";
 import AppLayout from "../components/AppLayout";
+import { useTimeZone } from "../context/TimezoneContext";
+import { formatDateTime, formatDateTimeWithZone } from "../utils/timezones";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 250, 500];
-
-function formatDate(value) {
-  if (!value) return "-";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "-";
-  return d.toLocaleString();
-}
 
 function getStepSummary(enrollment) {
   const currentStep = enrollment?.currentStep ?? "-";
@@ -18,6 +13,10 @@ function getStepSummary(enrollment) {
 }
 
 export default function EnrollmentsPage() {
+  // Account timezone, not the browser's: the server decides the sending
+  // window and the daily cap in this zone, so "next send at" shown in any
+  // other zone invites the wrong conclusion.
+  const timeZone = useTimeZone();
   const [enrollments, setEnrollments] = useState([]);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -206,7 +205,7 @@ export default function EnrollmentsPage() {
                           {item.status || "-"}
                         </span>
                       </td>
-                      <td>{formatDate(item.nextSendAt)}</td>
+                      <td>{formatDateTimeWithZone(item.nextSendAt, timeZone)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -281,7 +280,7 @@ export default function EnrollmentsPage() {
 
                   <div>
                     <strong>Next Send At</strong>
-                    <p>{formatDate(selectedEnrollment.nextSendAt)}</p>
+                    <p>{formatDateTimeWithZone(selectedEnrollment.nextSendAt, timeZone)}</p>
                   </div>
 
                   <div>
@@ -291,27 +290,27 @@ export default function EnrollmentsPage() {
 
                   <div>
                     <strong>Last Sent At</strong>
-                    <p>{formatDate(selectedEnrollment.lastSentAt)}</p>
+                    <p>{formatDateTime(selectedEnrollment.lastSentAt, timeZone)}</p>
                   </div>
 
                   <div>
                     <strong>Reply Detected At</strong>
-                    <p>{formatDate(selectedEnrollment.replyDetectedAt)}</p>
+                    <p>{formatDateTime(selectedEnrollment.replyDetectedAt, timeZone)}</p>
                   </div>
 
                   <div>
                     <strong>Completed At</strong>
-                    <p>{formatDate(selectedEnrollment.completedAt)}</p>
+                    <p>{formatDateTime(selectedEnrollment.completedAt, timeZone)}</p>
                   </div>
 
                   <div>
                     <strong>Created At</strong>
-                    <p>{formatDate(selectedEnrollment.createdAt)}</p>
+                    <p>{formatDateTime(selectedEnrollment.createdAt, timeZone)}</p>
                   </div>
 
                   <div>
                     <strong>Updated At</strong>
-                    <p>{formatDate(selectedEnrollment.updatedAt)}</p>
+                    <p>{formatDateTime(selectedEnrollment.updatedAt, timeZone)}</p>
                   </div>
                 </div>
 
