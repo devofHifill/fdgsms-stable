@@ -7,7 +7,7 @@ P6–P17 added 2026-12-21 (inbox, enrollments, import, safety, AI hours, campaig
 login). P18–P23 came from a UI/UX pass over the live site the same day. Three more were looked
 at and not taken up — see "Looked at, not taken up" at the end.
 
-**Status key:** ⬜ To do · 🟨 In progress · ✅ Done (on main) · ⏸ Waiting on a decision
+**Status key:** ⬜ To do · 🟨 In progress · ✅ Done (on main) · ⏸ Waiting on a decision, or blocked on other work
 
 > **Read `SAAS-DIRECTION.md` before picking anything up.** Turning the platform multi-tenant is
 > under discussion, and it changes which of these are worth doing now. That document lists which
@@ -32,16 +32,16 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
-| P16 | Forgot password / password reset | Not implemented at all; a lost password means editing `.env` on the VPS | ⏸ | | |
+| P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ✅ | `fix/dashboard-counts` | #90 |
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ✅ | `fix/layout-overflow-and-icons` | #91 |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ✅ | `fix/inbox-dates-and-statuses` | #92 |
 | P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ✅ | `fix/campaign-inactive-by-default` | #93 |
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
-| P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | 🟨 | `fix/single-timezone` | |
+| P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 0 / 23 done
+**Progress:** 7 / 23 done
 
 ## Details
 
@@ -300,6 +300,20 @@ mid-deploy.
   should invalidate them, which today there's no mechanism for.
 - This is the live admin login on a running system, so it wants a careful rollout rather than a
   straight deploy.
+
+**Decided 2026-12-21: deferred to phase 1, not built standalone.** Of the four options above,
+the first three all end up rebuilt: each needs a `User` model, hashed passwords and a migration
+off `ADMIN_EMAIL` / `ADMIN_PASSWORD`, which is exactly what phase 1 of `SAAS-DIRECTION.md`
+builds anyway. Doing it twice buys a few months of convenience for one admin at the cost of
+throwing the work away.
+
+So P16 stays ⏸, but now for a recorded reason rather than an open question: it is **blocked on
+phase 1 starting**, not on anyone deciding anything. When real user records exist it stops being
+a task of its own and becomes a line item inside auth.
+
+One thing not to lose in the meantime: `authController.js` compares the submitted password
+against `ADMIN_PASSWORD` in plain text. That is not a P16 problem to solve — hashing belongs
+with the `User` model — but it is worth knowing it is the current state of the live admin login.
 
 ### P17. Fix the stale admin comment in `.env.example`
 `.env.example` says `# First admin account, created on startup if missing` above `ADMIN_EMAIL`
