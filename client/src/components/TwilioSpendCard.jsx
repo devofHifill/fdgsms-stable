@@ -1,6 +1,8 @@
 // Campaign plan C7: Twilio spend today / this month (whole account).
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../services/api";
+import { useTimeZone } from "../context/TimezoneContext";
+import { formatTimeWithZone } from "../utils/timezones";
 
 function money(value, unit = "USD") {
   const n = Number(value) || 0;
@@ -44,6 +46,7 @@ function Period({ title, data }) {
 }
 
 export default function TwilioSpendCard() {
+  const timeZone = useTimeZone();
   const [spend, setSpend] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -64,9 +67,10 @@ export default function TwilioSpendCard() {
     load();
   }, [load]);
 
-  const fetched = spend?.fetchedAt
-    ? new Date(spend.fetchedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : "";
+  // Spelled-out zone here especially: this card also shows a UTC-day figure
+  // from Twilio, so "Updated 5:40 PM" with no zone is the one line on the
+  // dashboard a reader is most likely to misread.
+  const fetched = formatTimeWithZone(spend?.fetchedAt, timeZone, "");
 
   return (
     <div className="card spend-card">

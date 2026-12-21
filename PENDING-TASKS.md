@@ -30,7 +30,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ⬜ | | |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
-| P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ⬜ | | |
+| P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
 | P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
@@ -39,7 +39,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ✅ | `fix/inbox-dates-and-statuses` | #92 |
 | P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ✅ | `fix/campaign-inactive-by-default` | #93 |
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
-| P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ⬜ | | |
+| P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | 🟨 | `fix/single-timezone` | |
 
 **Progress:** 0 / 23 done
 
@@ -210,6 +210,39 @@ being dropped.
 - **Drafts are not sends.** In `draft` / `hybrid` mode the AI only writes a draft for a human to
   approve. Generating a draft at 2am is harmless — only the actual send needs gating. Worth making
   sure the check sits on the send, not on the generation.
+
+**Done on `fix/ai-reply-sending-window` (2026-12-21).** All three questions answered as the
+ticket leaned.
+
+**Hold, with a cap of 24 hours.** Not 12: a text at 7pm against a 9–18 window waits 14 hours
+until the next morning, which is the ordinary overnight case and must survive. The cap exists
+for jobs stranded by something larger, like AI being switched off over a weekend.
+
+**The Automation window, not hours of its own.** Adding AI hours would mean a settings field
+with no UI behind it — half a feature. The existing window is the conservative default, and
+giving the AI a wider one later is a small change on top of this.
+
+**Gated on the send, in two places.** Drafts and escalations return before either gate, so a
+2am draft is still written for the morning. The second gate sits on the send itself. The first
+is a cost guard: in `auto` mode every reply is a send, so generating while the window is shut
+would pay for an answer that cannot be used — that one check happens before the AI call.
+
+Mechanically: a new `deferredUntil` on `AiReplyJob`, set to the next window opening, with the
+worker's candidate query ignoring jobs whose time has not come — otherwise a held job would be
+re-claimed on every poll. A hold gives back the attempt that claiming consumed, so a text
+arriving overnight still has its full retry budget in the morning. `getAutomationSettings` moved
+out of `automationWorker` into a service, since importing one worker from another would have
+been the wrong shape, and the comment there claiming "AI replies are not limited by it" is now
+false and was corrected.
+
+The decision itself is a pure function in `services/ai/sendWindow.js` with 9 tests covering 2am,
+the overnight wait, the cap, 24-hour and overnight windows, the account zone against the server's
+UTC clock, and a DST crossing. 95 server tests pass. Verified against local Mongo that a job
+deferred into the future is skipped while null and past ones are picked up, and that the server
+boots and cycles both workers with no errors.
+
+**Not covered:** no end-to-end run of a real 2am reply — that needs Claude and Twilio
+credentials, which are blank locally on purpose.
 
 ### P15. Delivered per step in the report's "Per day" table
 The campaign report's **Per day** table has one "Step 1 delivered" column and nothing for the
@@ -512,6 +545,37 @@ should say which zone it means.
 
 **Note:** this overlaps **P20**, which adds dates to inbox timestamps. Both touch the same
 `InboxPage` lines, so do them together or do P23 first.
+
+**Done on `fix/single-timezone` (2026-12-21).** One formatter set in
+`utils/timezones.js` (`formatDateTime`, `formatDate`, `formatTime`, the two `…WithZone`
+variants and `dayKey`), all taking the zone explicitly, plus a `TimezoneProvider` in
+`ProtectedRoute` that loads `/settings` once and a `useTimeZone()` hook. The provider sits at
+`ProtectedRoute` rather than in `AppLayout` because every page renders its own `<AppLayout>`,
+which would put the value out of reach of the page body where most times are formatted.
+
+`AppLayout` and `CampaignsPage` both kept their own copy of the zone from their own `/settings`
+call; both now read the shared one. That removes a duplicate fetch and, on Campaigns, a real
+bug: it only picked the zone up at mount, so a change in Settings did not reach it without a
+reload. `CampaignReportPage` is left alone — it takes the zone from the report payload, which
+the server computed in.
+
+**On the "to decide":** times carry a zone label only where the zone is genuinely load-bearing —
+"next send at" on Enrollments, which the server acts on, and the Twilio card's "Updated", which
+sits beside a UTC-day figure. Everywhere else the suffix would be noise on a page whose zone
+never varies.
+
+Worth knowing: P20's `dayLabel` / `listStamp` compared days with `toDateString()`, so "Today"
+and "Yesterday" were decided at the *browser's* midnight. They now compare `dayKey` values in
+the account zone, with the previous day worked out on the key itself so a DST change cannot
+shift it.
+
+Verified against a browser in Asia/Calcutta and an account in Eastern — 10.5 hours apart, so a
+miss is obvious. The same instants render 11:00 AM Eastern / 8:30 PM IST / 3:00 PM UTC, all
+consistent at the 4-hour EDT offset those April dates carry, and IST is exactly what the pages
+showed before. Checked on Enrollments, Logs, AI Analytics, Dashboard, Contacts, Inbox and
+Campaigns, each following a live zone change and returning. The Twilio card could not be checked
+on screen: Twilio credentials are blank locally on purpose, so it never renders a figure. Lint
+unchanged at 3 pre-existing problems, build passes.
 
 ## Looked at, not taken up
 
