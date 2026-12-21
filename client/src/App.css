@@ -694,6 +694,17 @@ p.status-success {
 
 /* Context-panel drawer toggle (shown only when the panel is off-canvas ≤1280px) */
 .chat-header-actions { display: flex; align-items: center; gap: 8px; }
+/* Back to the conversation list; only phones show one pane at a time, so it is
+   hidden everywhere else. Scoped like .ctx-toggle, because `.chat-panel button`
+   is (0,1,1) and would otherwise force 10px 16px of padding into a 34px box and
+   squash the icon to nothing. */
+.chat-id-group .chat-back {
+  display: none; width: 34px; height: 34px; padding: 0; place-items: center;
+  flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--surface-2); color: var(--text); cursor: pointer;
+}
+.chat-id-group .chat-back > svg { flex-shrink: 0; }
+.chat-id-group .chat-back:hover { background: var(--hover); }
 /* Scoped to .chat-header-actions so these win over `.chat-panel button`,
    which is (0,1,1) and would otherwise set display and a 10px 16px padding
    that leaves this 34px button no room for its icon. */
@@ -1084,10 +1095,29 @@ a.list-row + a.list-row { margin-top: var(--s2); }
   .chat-panel:has(.inbox) { padding: 0; }
   .contacts-toolbar { flex-direction: column; align-items: stretch; }
   .settings-grid, .preview-summary { grid-template-columns: 1fr; }
-  .inbox { grid-template-columns: 1fr; height: auto; }
-  .inbox-sidebar { border-right: none; border-bottom: 1px solid var(--border); max-height: 40vh; }
+  /* Master/detail. Both panes share one grid cell and one is shown at a time:
+     the list until a conversation is picked, then the chat. Stacking them
+     instead made the inbox ~1995px tall inside a 100vh pane with
+     overflow:hidden, so the composer sat ~1000px past the clip and could not
+     be reached or scrolled to at all. */
+  .inbox { grid-template-columns: 1fr; grid-template-rows: 1fr; height: 100vh; height: 100dvh; }
+  .inbox > .inbox-sidebar,
+  .inbox > .inbox-chat { grid-column: 1; grid-row: 1; min-height: 0; }
+  .inbox-sidebar {
+    border-right: none; border-bottom: none; max-height: none; height: 100%;
+  }
   .inbox-sidebar-header { padding-left: 64px; }
-  .inbox-chat { height: auto; min-height: 60vh; }
+  .inbox-chat { height: 100%; min-height: 0; }
+  .inbox.show-chat > .inbox-sidebar { display: none; }
+  .inbox:not(.show-chat) > .inbox-chat { display: none; }
+
+  /* The fixed hamburger sits top-left, so the chat header starts clear of it. */
+  .inbox.show-chat .chat-header { padding-left: 60px; }
+  .chat-id-group .chat-back { display: inline-grid; }
+  /* "Delete chat" overflowed a 375px header by 12px; the icon alone carries it,
+     and the button keeps its aria-label. */
+  .chat-delete-label { display: none; }
+  .chat-delete-btn { padding: 8px; }
   .auth { grid-template-columns: 1fr; }
   .auth-side { display: none; }
 }

@@ -38,7 +38,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ✅ | `fix/layout-overflow-and-icons` | #91 |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ✅ | `fix/inbox-dates-and-statuses` | #92 |
 | P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ✅ | `fix/campaign-inactive-by-default` | #93 |
-| P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ⬜ | | |
+| P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ⬜ | | |
 
 **Progress:** 0 / 23 done
@@ -436,6 +436,30 @@ screen with a back button, and the contact/AI panel becomes a sheet rather than 
 
 **To decide:** whether anyone actually works the inbox from a phone. If not, this is worth less
 than its size suggests and can wait behind everything else.
+
+**Done on `fix/inbox-mobile` (2026-12-21).** Measuring at 375px first changed what the bug
+actually is. The panes do **not** overlap on `main`, and the search box is clear of the
+hamburger — both were seen on the live site, which runs an older build. What is wrong is worse:
+`.chat-panel` is 100vh with `overflow: hidden`, while the stacked inbox inside it came to
+**1995px**. So **1183px was clipped with no way to scroll to it**, and the composer sat at
+y=1839 — you could not send a text from a phone at all. The clipped "Delete chat" was real: the
+header ran 387px wide in a 375px viewport.
+
+Built the master/detail the plan asked for. Both panes now share one grid cell below 768px and
+one shows at a time: the list full screen until a conversation is picked, then the chat with a
+back button. The contact/AI panel was already a drawer at 1280px and under, and needed nothing.
+The list no longer auto-opens the first conversation when only one pane fits, which would have
+skipped the list on load. "Delete chat" drops to its icon on phones and gained the `aria-label`
+it needs once the text is gone.
+
+Worth knowing: the back button hit the same trap P19 found. `.chat-panel button` is (0,1,1) and
+squashed its icon to 0.4px until the rule was scoped to `.chat-id-group .chat-back`. That
+selector is a standing hazard for any icon button added to this app.
+
+Verified at 375 / 768 / desktop: 1183px clipped becomes 0, composer bottom exactly at the
+viewport, header overflow 12px becomes 0, back icon 0.4px becomes 18px, and the drawer opens
+with no horizontal overflow. Tablet and desktop keep both panes, the back button hidden and the
+delete label shown. Lint unchanged, build passes.
 
 ### P23. Times are shown in two different zones
 The app has two conventions for showing a time and uses both. Pages built during C1–C7 pass the

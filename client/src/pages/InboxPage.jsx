@@ -269,6 +269,14 @@ export default function InboxPage() {
     }
   }, []);
 
+  // Both panes are on screen together only above the phone breakpoint. Below
+  // it the inbox is master/detail, so auto-opening the first conversation
+  // would drop you inside a chat and skip the list entirely.
+  function hasRoomForBothPanes() {
+    if (typeof window === "undefined" || !window.matchMedia) return true;
+    return window.matchMedia("(min-width: 768px)").matches;
+  }
+
   const loadConversations = useCallback(async () => {
     try {
       const data = await apiFetch("/conversations");
@@ -278,7 +286,7 @@ export default function InboxPage() {
 
       setActive((prev) => {
         if (!items.length) return null;
-        if (!prev) return items[0];
+        if (!prev) return hasRoomForBothPanes() ? items[0] : null;
 
         const matched = items.find((item) => item._id === prev._id);
         return matched || items[0];
@@ -878,7 +886,11 @@ export default function InboxPage() {
 
   return (
     <AppLayout>
-      <div className={`inbox ${showContext ? "show-context" : ""}`}>
+      <div
+        className={`inbox ${showContext ? "show-context" : ""} ${
+          active ? "show-chat" : ""
+        }`}
+      >
         <aside className="inbox-sidebar">
           <div className="inbox-sidebar-header">
             <h1>Inbox</h1>
@@ -1046,6 +1058,18 @@ export default function InboxPage() {
             <>
               <div className="chat-header">
                 <div className="chat-id-group">
+                  {/* Phones show one pane at a time, so the chat needs a way
+                      back to the list. Hidden at wider widths, where both
+                      panes are on screen together. */}
+                  <button
+                    type="button"
+                    className="chat-back"
+                    onClick={() => setActive(null)}
+                    aria-label="Back to conversations"
+                    title="Back to conversations"
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                  </button>
                   <span
                     className="conv-avatar"
                     style={{ background: avatarColor(active.contact?.fullName) }}
@@ -1075,9 +1099,10 @@ export default function InboxPage() {
                     className="chat-delete-btn"
                     onClick={handleDeleteConversation}
                     title="Delete this conversation"
+                    aria-label="Delete this conversation"
                   >
                     <Trash2 size={16} />
-                    <span>Delete chat</span>
+                    <span className="chat-delete-label">Delete chat</span>
                   </button>
                 </div>
               </div>
