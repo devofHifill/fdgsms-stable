@@ -37,7 +37,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ⬜ | | |
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ⬜ | | |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ⬜ | | |
-| P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ⬜ | | |
+| P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | 🟨 | `fix/campaign-inactive-by-default` | |
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ⬜ | | |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ⬜ | | |
 
@@ -346,6 +346,30 @@ a freshly created campaign is active.
   only needs moving, not changing.
 - The status badge shows only Active / Inactive, flattening running / finishing / completed /
   stopped and paused into two words — that's **P12**.
+
+**Done on `fix/campaign-inactive-by-default` (2026-12-21).**
+
+- **The default.** The form opens with "Campaign is active" unticked, in both the initial state
+  and `resetForm`. The checkbox gained a line saying what leaving it off means.
+- **Downstream, as the ticket asked.** Two things did assume a new campaign is active. The server
+  defaulted `isActive` to `true` in both `Campaign.js` and the create controller, so any caller
+  omitting the field still got a sending campaign — both now default to `false`, so the safety
+  property holds for the API too, not just the form. And enrolling contacts is refused while a
+  campaign is off, with "Campaign is paused — resume it", which misleads for one that was never
+  started; it now says "Campaign isn't active yet — start it to enroll contacts".
+- **The card state.** An off campaign that has never sent reads **Not started**, not "Paused",
+  and its button says **Start** rather than "Resume". Existing campaigns are unaffected: a Mongo
+  `default` applies only to new documents, and both local campaigns stayed active across the
+  change.
+- **The page order**, from the "while you're in this page" note. The list is full width and
+  first; create/edit sits behind a "New campaign" button and below the list. The form itself is
+  unchanged apart from the hint. `startEdit` used to scroll to the top of the page, which is now
+  the wrong direction, so it scrolls to the form. The duplicate Cancel in the editing banner is
+  gone, leaving one control in the card header. `.campaigns-layout` is deleted, being unused.
+
+Verified by creating a campaign through the UI: saved with `isActive: false`, listed as
+"Not started", enrolment refused with the new wording, Start switched it to Active, and Edit
+reopened it with the saved value intact. The test campaign was deleted afterwards.
 
 ### P22. Inbox is unusable on a phone
 At 375px the conversation list and the chat pane are drawn on top of each other, the search box
