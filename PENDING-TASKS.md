@@ -3,8 +3,8 @@
 Created 2026-11-27, after the campaign plan (C1–C7) was finished. Work that's known but not
 started. Each task gets its own branch when it starts, like the fix plan and the campaign plan.
 
-P6–P13 added 2026-12-21 (inbox, enrollments, import and safety). Two more were looked at and
-not taken up — see "Looked at, not taken up" at the end.
+P6–P15 added 2026-12-21 (inbox, enrollments, import, safety, AI hours and campaign reporting).
+Three more were looked at and not taken up — see "Looked at, not taken up" at the end.
 
 **Status key:** ⬜ To do · 🟨 In progress · ✅ Done (on main) · ⏸ Waiting on a decision
 
@@ -25,8 +25,10 @@ not taken up — see "Looked at, not taken up" at the end.
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ⬜ | | |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
+| P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ⬜ | | |
+| P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
 
-**Progress:** 0 / 13 done
+**Progress:** 0 / 15 done
 
 ## Details
 
@@ -167,9 +169,66 @@ resumed by hand (auto-resume is friendlier but can restart sending unattended), 
 anything should be sent out when it trips — there's no email or alerting in the app today, so a
 system log plus a banner may be all there is.
 
+### P14. AI replies ignore the sending window
+The sending window in Automation settings (`startHour` / `endHour`, default 9–18, in the settings
+timezone) is only checked in one place: `automationWorker.js:186`, via `isWithinSendingWindow`.
+`aiReplyWorker.js` never imports it and has no hour, window or timezone check anywhere, and
+`AiSettings` has no hours of its own. So a contact who texts in at 2am gets an AI answer at 2am,
+even though no campaign text would go out until 9am.
+
+**Plan:** have the AI worker check the same window before it sends. The eligibility check in
+`aiReplyService.evaluateInboundAiEligibility` already returns a reason string, so an
+`outside_sending_window` reason fits the existing pattern, and the job can stay pending instead of
+being dropped.
+
+**To decide:**
+- **Hold or skip.** Holding the job until the window opens means someone who texts at 2am gets an
+  answer at 9am — seven hours later, replying to something they may have moved on from. Skipping
+  means they get no AI answer at all and it lands in the inbox for a human. Holding is probably
+  right, with a cap (e.g. drop it if it's been waiting more than N hours).
+- **Whose hours.** Reuse the Automation window, or give the AI its own hours in AI settings. The
+  AI answers people who just texted us, which is a different situation from cold campaign sends,
+  so a wider window (say 8–21) may be wanted.
+- **Drafts are not sends.** In `draft` / `hybrid` mode the AI only writes a draft for a human to
+  approve. Generating a draft at 2am is harmless — only the actual send needs gating. Worth making
+  sure the check sits on the send, not on the generation.
+
+### P15. Delivered per step in the report's "Per day" table
+The campaign report's **Per day** table has one "Step 1 delivered" column and nothing for the
+later steps, so you can't see how many step 2 texts landed on a given day.
+
+That column isn't a per-step breakdown — it's there for C3. The daily target is counted in step-1
+deliveries ("420 / 500 step-1 delivered" on the campaign card), so the per-day aggregation
+hardcodes `firstStep` (`campaignReportController.js:111`) and ignores every other step.
+
+**Plan:** three places.
+- `campaignReportController.js:111` — add `stepNumber` to the per-day `$group` key so delivered
+  comes back for every step, not just the first.
+- `campaignReportController.js:180` — roll it into each day row as `deliveredByStep`.
+- `CampaignReportPage.jsx:274` — header and cells.
+
+Generate one column per step the campaign actually has (the report already carries them in
+`r.steps`) rather than hardcoding a step 2, so a 3-step campaign needs no further work.
+
+Leave the existing `step1Delivered` field alone: `campaignController.js:431` feeds it to the
+daily-target display on the Campaigns page, and that's C3 logic not worth disturbing for a column.
+
+**Note:** on campaigns from before fix #18 the later-step numbers will be understated for the same
+reason as everywhere else — see P2.
+
 ## Looked at, not taken up
 
-Two reported items turned out to be working as built. Recorded here so they don't get re-raised.
+Three reported items turned out to be working as built. Recorded here so they don't get re-raised.
+
+- **Delivered counts per step for a campaign.** Already on the campaign report (C6): the "Report"
+  link on a campaign card (`CampaignsPage.jsx:966`) opens `/campaigns/:id/report`, which has a
+  **Per step** table — step, text, sent, delivered, undelivered, waiting, no report, delivery rate
+  and cost, from the per-step aggregation in `campaignReportController.js:87`. The reason the
+  numbers look wrong on older campaigns is **P2**: a text with no delivery report after 15 minutes
+  is counted as "no report", and the 39,630 texts stuck on "accepted" from before fix #18 all fall
+  there, so their steps show almost nothing delivered. Fixing P2 fixes the counts.
+  The **Per day** table on the same page is a different matter — it only breaks out step 1, which
+  is **P15**.
 
 - **Step 2 is skipped when the contact replies to step 1.** This is deliberate. An inbound text
   that isn't STOP/START sets every active enrollment for that contact to `stopped` with
