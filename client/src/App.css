@@ -709,7 +709,9 @@ p.status-success {
 .ctx-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 /* Phase 5: delivery status + retry on bubbles */
-.msg-status { text-transform: capitalize; font-weight: 600; }
+/* Labels arrive already written for people (messageStatusLabel), so leave the
+   casing alone: `capitalize` would render "Sent, No Delivery Report Yet". */
+.msg-status { font-weight: 600; }
 .msg-status.bad { color: #ffd4d4; }
 .bubble-retry {
   background: rgba(0, 0, 0, 0.3); border: none; color: #fff;
