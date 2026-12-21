@@ -34,10 +34,10 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
 | P16 | Forgot password / password reset | Not implemented at all; a lost password means editing `.env` on the VPS | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
-| P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ⬜ | | |
-| P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ⬜ | | |
-| P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ⬜ | | |
-| P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | 🟨 | `fix/campaign-inactive-by-default` | #93 |
+| P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ✅ | `fix/dashboard-counts` | #90 |
+| P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ✅ | `fix/layout-overflow-and-icons` | #91 |
+| P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ✅ | `fix/inbox-dates-and-statuses` | #92 |
+| P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ✅ | `fix/campaign-inactive-by-default` | #93 |
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ⬜ | | |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ⬜ | | |
 
@@ -297,6 +297,15 @@ counting rows in the browser; `enrollmentController.js:341` already builds exact
 takes no pagination at all, so every dashboard load downloads all 942 conversations to count
 them. Worth a count endpoint while this is open.
 
+**Done on `fix/dashboard-counts` (2026-12-21).** The Dashboard now asks for
+`/enrollments?page=1&limit=1` and reads the server's `stats` block, which is already counted
+across every enrollment, so the four stat cards and the chart all come from the database rather
+than from a page of rows. `getConversations` took an optional, capped `limit` and now returns
+`total`; the Inbox omits `limit` and still gets the whole list, while the Dashboard asks for 4 and
+reads `total`. Bar-chart labels are thousands-separated, since the numbers are now three orders
+larger. Verified locally against 265 seeded enrollments: before, 25 total and a 25/0/0 split;
+after, 265 with the true 40/153/72. Seeded rows were deleted afterwards.
+
 ### P19. Layout overflow, and an icon that renders invisible
 Three CSS problems found in the 2026-12-21 review. Small, unrelated to each other, grouped because
 they're all one afternoon.
@@ -317,6 +326,32 @@ they're all one afternoon.
   "button" to a screen reader. Mostly icon-only buttons missing an `aria-label`. Same markup pass
   as the item above it, so it belongs here rather than on its own.
 
+**Done on `fix/layout-overflow-and-icons` (2026-12-21).** Measuring each one first changed three
+of the four diagnoses:
+
+- **The toggle.** Not a shrinking flex child. `.chat-panel button` is specificity (0,1,1) and
+  beat `.ctx-toggle` at (0,1,0), so it imposed `padding: 10px 16px` on a 34px button, leaving a
+  0px content box — hence the 0.4px icon. The same loss also overrode `display: none`, so the
+  button was showing at *every* width, not only ≤1280px where the drawer exists. Scoping the
+  rules to `.chat-header-actions .ctx-toggle` fixes both: the icon measures 16×16 below 1280px
+  and the button is correctly absent above it.
+- **The sidebar.** `.conv-main` already had `min-width: 0` and `.conv-preview` already had the
+  ellipsis rules — but `.conv-preview` is a `<span>`, and `overflow`/`text-overflow` do nothing
+  on an inline box. One long preview took the sidebar's scroll width to 1059px; with
+  `display: block` it stays at 339px and the text clips.
+- **Contacts/Enrollments.** The `.table-scroll` wrapper alone was not enough: the real cause was
+  grid blowout, since grid items default to `min-width: auto`, so the card could not shrink.
+  Needed `minmax(0, 1fr)` on the layout plus `min-width: 0` on the cards. **Logs** shares that
+  layout rule and so was wrapped too, to keep the change safe.
+- **Accessible names.** The unnamed buttons were the conversation rows themselves, not icon-only
+  buttons — every icon button in the bulk bar already carries visible text. Each row now has an
+  `aria-label` naming the contact and any unread count.
+
+Still open, deliberately: each conversation row is a `<button>` with a checkbox nested inside it,
+which is invalid and a real a11y problem, but restructuring it is more than a CSS pass. The same
+`.chat-panel button` over-reach also overrides `.conversation`'s own padding; left alone because
+changing it moves visible spacing.
+
 ### P20. Dates on inbox timestamps, and plain-English statuses
 Two wording/format problems in the Inbox that make it harder to read than it needs to be.
 
@@ -328,6 +363,25 @@ Two wording/format problems in the Inbox that make it harder to read than it nee
   "we took it", and it means nothing to a human. "Sent, no delivery report yet" says the same
   thing truthfully. Same for the chat header's "Status: stopped", which doesn't say that the
   contact replied — which is why it stopped.
+
+**Done on `fix/inbox-dates-and-statuses` (2026-12-21).**
+
+- **Timestamps.** The conversation list now shows a clock only for today; yesterday reads
+  "Yesterday", this year "2 Apr", earlier "14 Nov 2025". The column is narrow, so the full
+  "Thu, Apr 2, 2026, 08:30 PM" is on the hover title instead. The chat pane already had day
+  separators, so only the list needed the date; its bubble times got the same hover title.
+- **Message statuses.** `messageStatusLabel` maps Twilio's words to plain English, with
+  `accepted` → "Sent, no delivery report yet" as proposed. `sent` maps to the same phrase, since
+  to a reader both mean the same thing; the raw Twilio value is kept on the hover title so it is
+  still debuggable. `.msg-status` lost its `text-transform: capitalize`, which would otherwise
+  have rendered "Sent, No Delivery Report Yet".
+- **Header.** "Status: stopped" now reads "Stopped, contact replied", from a map over every
+  `stopReason` the server writes, including the `undelivered_step_N` and `undeliverable_CODE`
+  patterns. A reason is shown only for stopped/paused/failed — on a completed run it just read
+  "Finished, sequence finished".
+
+Verified against all four date branches and the `accepted`, `queued` and `failed` statuses by
+briefly editing local rows, which were then restored.
 
 ### P21. A new campaign is active by default
 On the Campaigns page, "Campaign is active" is **checked when the form opens**. On a system that
