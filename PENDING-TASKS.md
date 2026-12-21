@@ -30,7 +30,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ⬜ | | |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
-| P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | 🟨 | `fix/ai-reply-sending-window` | |
+| P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
 | P16 | Forgot password / password reset | Not implemented at all; a lost password means editing `.env` on the VPS | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
