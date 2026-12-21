@@ -38,7 +38,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ⬜ | | |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ⬜ | | |
 | P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ⬜ | | |
-| P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | 🟨 | `fix/inbox-mobile` | |
+| P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | 🟨 | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ⬜ | | |
 
 **Progress:** 0 / 23 done
