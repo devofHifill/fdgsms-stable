@@ -3,8 +3,9 @@
 Created 2026-11-27, after the campaign plan (C1–C7) was finished. Work that's known but not
 started. Each task gets its own branch when it starts, like the fix plan and the campaign plan.
 
-P6–P15 added 2026-12-21 (inbox, enrollments, import, safety, AI hours and campaign reporting).
-Three more were looked at and not taken up — see "Looked at, not taken up" at the end.
+P6–P17 added 2026-12-21 (inbox, enrollments, import, safety, AI hours, campaign reporting and
+login). P18–P23 came from a UI/UX pass over the live site the same day. Three more were looked
+at and not taken up — see "Looked at, not taken up" at the end.
 
 **Status key:** ⬜ To do · 🟨 In progress · ✅ Done (on main) · ⏸ Waiting on a decision
 
@@ -18,7 +19,7 @@ Three more were looked at and not taken up — see "Looked at, not taken up" at 
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ⬜ | | |
-| P7 | Status filter on the Enrollments page | No way to see just the active / stopped / replied ones | ⬜ | | |
+| P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ⬜ | | |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ⬜ | | |
@@ -27,8 +28,16 @@ Three more were looked at and not taken up — see "Looked at, not taken up" at 
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ⬜ | | |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
+| P16 | Forgot password / password reset | Not implemented at all; a lost password means editing `.env` on the VPS | ⏸ | | |
+| P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
+| P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ⬜ | | |
+| P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ⬜ | | |
+| P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ⬜ | | |
+| P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ⬜ | | |
+| P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ⬜ | | |
+| P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ⬜ | | |
 
-**Progress:** 0 / 15 done
+**Progress:** 0 / 23 done
 
 ## Details
 
@@ -96,13 +105,18 @@ webhook downloads each file into `uploads/` (works forever, uses disk, needs a s
 is less work; downloading is safer for the record. Also worth knowing: sending pictures costs more
 per message than plain texts, if outbound MMS is ever wanted too.
 
-### P7. Status filter on the Enrollments page
+### P7. Finding things on the Enrollments page — status filter and search
 Enrollments can be `active`, `paused`, `completed`, `stopped`, `replied` or `failed`, and the page
-shows all of them mixed together. The only dropdown there is page size.
+shows all of them mixed together. The only dropdown there is page size. There's **56,711** rows
+and no search either, so finding one contact's enrollment means paging 25 at a time.
 
-**Plan:** front-end only — the API already takes `?status=`
-(`enrollmentController.js:312`). Add a status dropdown next to the page-size one and pass it
-through, reset to page 1 when it changes.
+**Plan:** two parts, same page.
+- **Status filter** — front-end only. The API already takes `?status=`
+  (`enrollmentController.js:312`). Add a dropdown next to the page-size one and pass it through,
+  resetting to page 1 when it changes.
+- **Search by contact** — needs the API too. The list endpoint has no search parameter, so add
+  one that matches name, phone or email on the joined contact, then a search box on the page.
+  Of the two this is the one that's actually missing; the filter is just unexposed.
 
 ### P8. "Imported but not enrolled" view
 After an import there's no way to see which contacts never ended up in a campaign — they're mixed
@@ -216,6 +230,169 @@ daily-target display on the Campaigns page, and that's C3 logic not worth distur
 **Note:** on campaigns from before fix #18 the later-step numbers will be understated for the same
 reason as everywhere else — see P2.
 
+### P16. Forgot password / password reset
+Not implemented, and nothing in the app could support it as it stands. `authRoutes.js` has one
+route, `POST /login`. There is no `User` model: `authController.js:59` compares the submitted
+email and password straight against `process.env.ADMIN_EMAIL` and `ADMIN_PASSWORD`. There is no
+email capability anywhere in the server either — no nodemailer, SendGrid, SMTP or anything else.
+So a forgotten password today means editing `.env` on the VPS and restarting the containers.
+
+Marked ⏸ because the first decision isn't how to build it, it's which problem is being solved.
+
+**To decide first — how far this goes.**
+- **Just rotate the one password.** A "change password" screen for the logged-in admin, with the
+  hash kept in the database instead of the environment. Solves "I want to change it" but not
+  "I'm locked out". Smallest by far.
+- **Reset by SMS.** Twilio is already wired up and paid for, so a code to a known admin number
+  needs no new provider and no email bill. Fits this app better than email does.
+- **Reset by email.** Needs an email provider chosen, paid for, domain records set up and the
+  deliverability looked after. Most familiar to users, most new moving parts.
+- **Real accounts.** More than one login, each with their own password and maybe roles. The
+  biggest piece, and only worth it if more than one person will ever log in.
+
+**What any of the last three need:** a `User` model with properly hashed passwords (bcrypt or
+argon2, never the current plain comparison), a reset token that is single-use, expiring and stored
+hashed, and a migration path off `ADMIN_EMAIL` / `ADMIN_PASSWORD` that doesn't lock anyone out
+mid-deploy.
+
+**Worth remembering when it's built:**
+- Don't reveal whether an address or number is registered — the same answer either way.
+- Rate-limit the request endpoint. `utils/attemptLimiter.js` already does this for login and can
+  be reused.
+- `JWT_EXPIRES_IN` is `7d`, so tokens issued before a reset stay valid for up to a week. A reset
+  should invalidate them, which today there's no mechanism for.
+- This is the live admin login on a running system, so it wants a careful rollout rather than a
+  straight deploy.
+
+### P17. Fix the stale admin comment in `.env.example`
+`.env.example` says `# First admin account, created on startup if missing` above `ADMIN_EMAIL`
+and `ADMIN_PASSWORD`. Nothing creates an account on startup — there's no user collection at all,
+and those two values are only ever read in the login comparison
+(`authController.js:59`). The comment describes a design the code doesn't have, which is
+misleading for anyone setting the project up.
+
+**Plan:** reword it to say what's true — these are the only login credentials, read from the
+environment at login, and changing them means editing `.env` and restarting. Found while checking
+P16; a one-line change, worth doing whether or not P16 ever happens.
+
+### P18. Dashboard enrollment numbers are wrong
+The Dashboard says **Total Enrollments 25** and its "Enrollment status" chart reads 0 active / 11
+completed / 14 stopped. The Enrollments page says **56,711** — 0 active, 42,185 completed,
+14,526 stopped. The Dashboard is the first screen anyone sees, and its figures are off by three
+orders of magnitude.
+
+`DashboardPage.jsx:65` calls `apiFetch("/enrollments")` and then takes `items.length`. That
+endpoint is paginated and defaults to 25 (`enrollmentController.js:309`), so "Total Enrollments"
+is the page size, and the chart below it is a breakdown of whichever 25 rows came back.
+
+**Plan:** do what the contacts stat on the same page already does — ask for `?page=1&limit=1` and
+read `pagination.total`. The status split should come from the server as counts, not from
+counting rows in the browser; `enrollmentController.js:341` already builds exactly that summary.
+
+**Also on the same page:** the Conversations stat is `items.length` too, and `/conversations`
+takes no pagination at all, so every dashboard load downloads all 942 conversations to count
+them. Worth a count endpoint while this is open.
+
+### P19. Layout overflow, and an icon that renders invisible
+Three CSS problems found in the 2026-12-21 review. Small, unrelated to each other, grouped because
+they're all one afternoon.
+
+- **The chat details toggle is invisible.** The button left of "Delete chat" in the Inbox renders
+  as an empty box. Its SVG computes to **0.4px × 16px** — it's a flex child with `flex-shrink: 1`
+  and no width of its own, so it collapses. `flex-shrink: 0` or an explicit width fixes it. The
+  button works and is correctly labelled for screen readers; it just can't be seen.
+- **The Inbox conversation list scrolls sideways.** `.inbox-sidebar` is 324px wide with a
+  **3071px** scroll width. `.conv-main` doesn't truncate, so previews are cut mid-word and a
+  horizontal scrollbar sits under the list. Needs `min-width: 0` on the flex child plus
+  `white-space: nowrap; overflow: hidden; text-overflow: ellipsis` on the preview line.
+- **Contacts and Enrollments push the whole page sideways.** `.contacts-page` is 857px wide with a
+  1243px scroll width and `overflow-x: visible`, so the overflow becomes a page-level scrollbar
+  instead of staying in the table. The campaign report already solves this with a `.table-scroll`
+  wrapper — reuse it.
+- **Icon buttons with no accessible name** — 13 of the 20 buttons on the Inbox announce as just
+  "button" to a screen reader. Mostly icon-only buttons missing an `aria-label`. Same markup pass
+  as the item above it, so it belongs here rather than on its own.
+
+### P20. Dates on inbox timestamps, and plain-English statuses
+Two wording/format problems in the Inbox that make it harder to read than it needs to be.
+
+- **Timestamps have no date.** Every row shows a time only ("01:18 AM", "07:39 PM"). The list
+  holds messages from November alongside this morning's, with no way to tell them apart. Show a
+  date for anything not from today. This is cheaper than the date filter in **P11** and probably
+  worth more day to day.
+- **"Accepted" is shown to users** as a message status under the bubble. It's Twilio's word for
+  "we took it", and it means nothing to a human. "Sent, no delivery report yet" says the same
+  thing truthfully. Same for the chat header's "Status: stopped", which doesn't say that the
+  contact replied — which is why it stopped.
+
+### P21. A new campaign is active by default
+On the Campaigns page, "Campaign is active" is **checked when the form opens**. On a system that
+sends real texts to real people, the safe default is off: a campaign should start only when
+someone deliberately turns it on. Everything else found in the UI review is cosmetic; this one
+can send texts nobody meant to send.
+
+**Plan:** uncheck it by default, and make the campaign card's state obvious after saving so an
+inactive campaign doesn't look broken. Worth a quick look at whether anything downstream assumes
+a freshly created campaign is active.
+
+**While you're in this page** — worth doing together, not worth its own branch:
+- **The create form takes the left half and the list is a narrow right column.** You create a
+  campaign occasionally and read the list daily, so the page is arranged against how it's used.
+  List full width and first, creating behind a "New campaign" button. The form itself is good and
+  only needs moving, not changing.
+- The status badge shows only Active / Inactive, flattening running / finishing / completed /
+  stopped and paused into two words — that's **P12**.
+
+### P22. Inbox is unusable on a phone
+At 375px the conversation list and the chat pane are drawn on top of each other, the search box
+sits underneath the hamburger button, and "Delete chat" is cut off at the right edge. The rest of
+the app holds up at that width — the nav collapses properly and the other pages stack — so this
+is the Inbox's three-pane layout specifically.
+
+**Plan:** master/detail. The list fills the screen, tapping a conversation opens the chat full
+screen with a back button, and the contact/AI panel becomes a sheet rather than a third column.
+
+**To decide:** whether anyone actually works the inbox from a phone. If not, this is worth less
+than its size suggests and can wait behind everything else.
+
+### P23. Times are shown in two different zones
+The app has two conventions for showing a time and uses both. Pages built during C1–C7 pass the
+account timezone explicitly; everything older formats in whatever zone the browser is in. On the
+Dashboard you can see both at once — the sidebar clock reads Eastern while the Twilio card's
+"Updated …" is in the viewer's local time.
+
+This isn't only untidy. The sending window, the daily cap and "today" are all evaluated in the
+account timezone on the server, so a time rendered in a different zone can be read as meaning
+something it doesn't — most sharply on Enrollments, where "next send at" is shown in browser time
+while whether that moment is inside the sending window is decided in account time.
+
+**Correct today** (an explicit `timeZone` is passed):
+- `AppLayout.jsx` — the sidebar clock
+- `CampaignReportPage.jsx:10` — `formatDate(value, timeZone)`
+- `CampaignsPage.jsx:31` — `zonedParts(value, timeZone)`
+
+**Browser-local today** (no `timeZone`, so it follows whoever is looking):
+- `TwilioSpendCard.jsx:68` — the "Updated …" line
+- `InboxPage.jsx:61`, `:905`, `:1027` — date separators, list times, bubble times
+- `DashboardPage.jsx:240` — recent conversations
+- `EnrollmentsPage.jsx:11` — enrollment dates, including next send
+- `LogsPage.jsx:27` — system log times
+- `ContactsPage.jsx:625`, `:688` — do-not-text since, message history
+- `AiAnalyticsPage.jsx:13`
+
+**Plan:** one shared formatter that takes the account timezone, used everywhere. The timezone is
+already loaded in `AppLayout` for the clock, so it wants lifting into context (or a small hook)
+rather than being fetched again on each page. Then replace the bare `toLocaleString` /
+`toLocaleTimeString` / `toLocaleDateString` calls above with it.
+
+**To decide:** whether times carry a zone label. Three zones are in play — the account's, the
+viewer's and UTC (Twilio bills on UTC days, which the spend card already explains) — so a short
+suffix on anything ambiguous is probably worth the noise. At minimum the Twilio card's "Updated"
+should say which zone it means.
+
+**Note:** this overlaps **P20**, which adds dates to inbox timestamps. Both touch the same
+`InboxPage` lines, so do them together or do P23 first.
+
 ## Looked at, not taken up
 
 Three reported items turned out to be working as built. Recorded here so they don't get re-raised.
@@ -242,3 +419,17 @@ Three reported items turned out to be working as built. Recorded here so they do
   it runs on the default of 10 in a row (a delivered text resets the count) and can't be changed
   from the UI. If the count should be a running total rather than consecutive, or should be
   editable in Settings, that's a new task.
+
+### Cosmetic, noted and not tracked (UI review, 2026-12-21)
+
+Real but not worth a tracker row — fix in passing if you're already in the file, otherwise leave
+them. Listed so the next review doesn't raise them as new.
+
+- The Dashboard's Campaigns card shows "No campaigns yet." while it's still loading.
+- A zero value still draws a bar: `Math.max(c.pct, 4)` gives "Active · 0" a visible stub.
+- A green success tick on "Active Enrollments 0".
+- The greeting prints the raw email address.
+- The sidebar nav scrolls and clips its last item in a short window.
+- "Enroll Selected" stays visible and reads as enabled with nothing selected.
+- The Contacts table's SOURCE column says "upload" on every row.
+- The Inbox filter chips wrap, leaving "Replied" alone on a second row.
