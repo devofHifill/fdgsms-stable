@@ -23,6 +23,8 @@ import { getRecentAiHistory } from "../services/aiHistoryService.js";
 import { checkDoNotText } from "../services/doNotTextService.js";
 import { decideOutcome, enforceMessageFormat } from "../services/ai/guardrails.js";
 import { singleFlight } from "../utils/singleFlight.js";
+import { getAutomationSettings } from "../services/automationSettingsService.js";
+import { decideAiSendTiming } from "../services/ai/sendWindow.js";
 
 const MAX_JOBS_PER_RUN = 10;
 // A job still "processing" after this long was abandoned by a crash/restart.
@@ -106,6 +108,28 @@ async function skip(job, reason) {
   });
 }
 
+// Outside the sending window — put the job back to sleep until the window
+// opens (P14). Deliberately not an error and not a retry: claimAiReplyJob
+// counted an attempt on the way in, and giving it back means a text that
+// arrives overnight still has its full retry budget in the morning.
+async function holdUntilWindow(job, until, reason) {
+  job.status = "pending";
+  job.deferredUntil = until;
+  job.claimedAt = null;
+  job.attempts = Math.max(0, (job.attempts || 1) - 1);
+  job.lastError = "";
+  await job.save();
+
+  await createSystemLog({
+    level: "info",
+    category: "ai",
+    event: "ai_reply_held_outside_window",
+    message: `AI reply held until the sending window opens (${until.toISOString()})`,
+    contactId: job.contactId,
+    metadata: { jobId: String(job._id), reason, until: until.toISOString() },
+  });
+}
+
 // Error path — retry until retryLimit is exhausted, then fail.
 async function retryOrFail(job, settings, errorMessage) {
   const maxAttempts = maxAttemptsFor(settings);
@@ -134,7 +158,7 @@ async function retryOrFail(job, settings, errorMessage) {
 }
 
 // `job` has already been claimed (status "processing") by claimAiReplyJob.
-async function processAiReplyJob(job, settings) {
+async function processAiReplyJob(job, settings, automation) {
   const [contact, inbound] = await Promise.all([
     Contact.findById(job.contactId),
     SMSMessage.findById(job.inboundMessageId),
@@ -174,6 +198,21 @@ async function processAiReplyJob(job, settings) {
   const dnt = await checkDoNotText(contact.normalizedPhone, "ai");
   if (dnt.blocked) {
     return skip(job, "do_not_text_list");
+  }
+
+  // The window gate, part one. In auto mode every reply is a send, so a
+  // closed window means this generation could not be used — skip the AI call
+  // rather than pay for it and throw the answer away. Draft and hybrid still
+  // generate: a draft written at 2am is harmless, and only the send is gated.
+  if (settings.replyMode === "auto") {
+    const timing = decideAiSendTiming({
+      now: new Date(),
+      sendingWindow: automation.sendingWindow,
+      timeZone: automation.timezone,
+      waitingSince: job.createdAt,
+    });
+    if (timing.action === "drop") return skip(job, timing.reason);
+    if (timing.action === "hold") return holdUntilWindow(job, timing.until, timing.reason);
   }
 
   // Latest messages (returned oldest first) for context.
@@ -223,6 +262,18 @@ async function processAiReplyJob(job, settings) {
     });
     return;
   }
+
+  // The window gate, part two: this one is a real send, whatever the mode.
+  // Drafts and escalations have already returned above, so nothing here
+  // delays a human's reading pile — only an outbound text.
+  const sendTiming = decideAiSendTiming({
+    now: new Date(),
+    sendingWindow: automation.sendingWindow,
+    timeZone: automation.timezone,
+    waitingSince: job.createdAt,
+  });
+  if (sendTiming.action === "drop") return skip(job, sendTiming.reason);
+  if (sendTiming.action === "hold") return holdUntilWindow(job, sendTiming.until, sendTiming.reason);
 
   // Auto / confident-hybrid → format-guard and send.
   const { text: formatted } = enforceMessageFormat(reply.text, settings.messageFormat);
@@ -295,7 +346,18 @@ async function aiReplyCycle() {
 
     await recoverStuckAiReplyJobs(settings);
 
-    const candidates = await AiReplyJob.find({ status: "pending" })
+    // The sending window lives in Automation settings, which is also where
+    // the account timezone is. One read per cycle, shared by every job.
+    const automation = await getAutomationSettings();
+
+    // Jobs held for a closed window stay pending with a deferredUntil in the
+    // future; leave them alone until it passes, or the worker would re-claim
+    // them on every poll.
+    const now = new Date();
+    const candidates = await AiReplyJob.find({
+      status: "pending",
+      $or: [{ deferredUntil: null }, { deferredUntil: { $lte: now } }],
+    })
       .sort({ createdAt: 1 })
       .limit(MAX_JOBS_PER_RUN)
       .select("_id")
@@ -306,7 +368,7 @@ async function aiReplyCycle() {
       if (!job) continue; // claimed elsewhere — never process a job twice
 
       try {
-        await processAiReplyJob(job, settings);
+        await processAiReplyJob(job, settings, automation);
       } catch (err) {
         console.error("AI reply job error:", err);
         await createSystemLog({

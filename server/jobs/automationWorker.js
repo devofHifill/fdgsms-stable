@@ -2,7 +2,6 @@ import Enrollment from "../models/Enrollment.js";
 import Campaign from "../models/Campaign.js";
 import Contact from "../models/Contact.js";
 import SMSMessage from "../models/SMSMessage.js";
-import AutomationSettings from "../models/AutomationSettings.js";
 
 import { sendSMS } from "../services/twilioService.js";
 import { createSystemLog } from "../services/systemLogService.js";
@@ -22,6 +21,7 @@ import {
   RECIPIENT_SEND_ERROR_CODES,
 } from "../services/campaignDeliveryService.js";
 import { isWithinSendingWindow } from "../utils/timezone.js";
+import { getAutomationSettings } from "../services/automationSettingsService.js";
 import { effectiveGapMs } from "../utils/campaignGap.js";
 import {
   hasStarted,
@@ -136,24 +136,6 @@ function computeNextSendAtFromStep(step, baseDate = new Date()) {
   return new Date(baseDate.getTime() + delayHours * 60 * 60 * 1000);
 }
 
-async function getAutomationSettings() {
-  let settings = await AutomationSettings.findOne({ key: "default" });
-
-  if (!settings) {
-    settings = await AutomationSettings.create({
-      key: "default",
-      enabled: true,
-      sendingWindow: {
-        startHour: 9,
-        endHour: 18,
-      },
-      maxMessagesPerRun: 20,
-    });
-  }
-
-  return settings;
-}
-
 async function automationCycle() {
   const now = new Date();
 
@@ -182,7 +164,8 @@ async function automationCycle() {
     }
 
     // The window is read in the account timezone (Settings page), not the
-    // server clock, which is UTC in Docker. AI replies are not limited by it.
+    // server clock, which is UTC in Docker. The AI worker applies the same
+    // window to its sends (P14); it used to be exempt.
     if (!isWithinSendingWindow(now, settings.sendingWindow, settings.timezone)) {
       return;
     }

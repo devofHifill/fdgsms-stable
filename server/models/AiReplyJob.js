@@ -49,6 +49,14 @@ const aiReplyJobSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Set when a reply is ready but the sending window is shut (P14). The job
+    // stays pending and the worker skips it until this passes, so a text that
+    // arrives at 2am is answered when the window opens instead of at 2am.
+    deferredUntil: {
+      type: Date,
+      default: null,
+      index: true,
+    },
 
     // Structured AI output (filled in Phase 3/4). Mirrors the AI service's
     // { text, intent, confidence, escalate } contract.
@@ -82,5 +90,7 @@ const aiReplyJobSchema = new mongoose.Schema(
 
 // Worker pulls oldest pending jobs first.
 aiReplyJobSchema.index({ status: 1, createdAt: 1 });
+// The worker's candidate query also filters on deferredUntil.
+aiReplyJobSchema.index({ status: 1, deferredUntil: 1, createdAt: 1 });
 
 export default mongoose.model("AiReplyJob", aiReplyJobSchema);
