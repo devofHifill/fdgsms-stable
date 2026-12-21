@@ -85,7 +85,13 @@ export async function enrollContact(req, res) {
     }
 
     if (!campaign.isActive) {
-      return res.status(400).json({ message: "Campaign is paused — resume it to enroll contacts" });
+      // A campaign can be off because it was paused or because it has never
+      // been started; "paused" alone misleads for a brand-new one.
+      return res.status(400).json({
+        message: campaign.lastCampaignSendAt
+          ? "Campaign is paused — resume it to enroll contacts"
+          : "Campaign isn't active yet — start it to enroll contacts",
+      });
     }
 
     const firstStep = getFirstStep(campaign);
@@ -189,7 +195,13 @@ export async function bulkEnrollContacts(req, res) {
     }
 
     if (!campaign.isActive) {
-      return res.status(400).json({ message: "Campaign is paused — resume it to enroll contacts" });
+      // A campaign can be off because it was paused or because it has never
+      // been started; "paused" alone misleads for a brand-new one.
+      return res.status(400).json({
+        message: campaign.lastCampaignSendAt
+          ? "Campaign is paused — resume it to enroll contacts"
+          : "Campaign isn't active yet — start it to enroll contacts",
+      });
     }
 
     const firstStep = getFirstStep(campaign);

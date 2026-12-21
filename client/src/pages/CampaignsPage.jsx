@@ -92,7 +92,15 @@ function scheduleText(campaign, timeZone) {
 
 function campaignStatus(campaign) {
   if (campaign.state === "stopped") return { label: "Stopped", cls: "badge-gray" };
-  if (!campaign.isActive) return { label: "Paused", cls: "badge-orange" };
+  if (!campaign.isActive) {
+    // A campaign that is off and has never sent anything was not paused — it
+    // has simply never been started. Saying "Paused" made a brand-new campaign
+    // look like something had gone wrong with it.
+    if (!campaign.lastCampaignSendAt) {
+      return { label: "Not started", cls: "badge-gray" };
+    }
+    return { label: "Paused", cls: "badge-orange" };
+  }
   if (campaign.state === "completed") return { label: "Completed", cls: "badge-gray" };
   if (campaign.state === "finishing") return { label: "Finishing", cls: "badge-orange" };
   if (campaign.schedule?.startAt && new Date(campaign.schedule.startAt) > new Date()) {
@@ -131,10 +139,15 @@ export default function CampaignsPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [editingId, setEditingId] = useState(null);
+  // The list is what you read every day; creating is occasional, so the form
+  // stays behind a button instead of taking half the page.
+  const [showForm, setShowForm] = useState(false);
 
+  // A new campaign starts switched OFF. This system sends real texts, so
+  // sending begins only when someone deliberately turns it on.
   const [form, setForm] = useState({
     name: "",
-    isActive: true,
+    isActive: false,
     steps: [createEmptyStep(1)],
     gap: { ...DEFAULT_GAP },
     dailyStep1Target: "",
@@ -288,13 +301,14 @@ export default function CampaignsPage() {
   function resetForm() {
     setForm({
       name: "",
-      isActive: true,
+      isActive: false,
       steps: [createEmptyStep(1)],
       gap: { ...DEFAULT_GAP },
       dailyStep1Target: "",
       schedule: { ...EMPTY_SCHEDULE },
     });
     setEditingId(null);
+    setShowForm(false);
   }
 
   function startEdit(campaign) {
@@ -323,11 +337,21 @@ export default function CampaignsPage() {
       dailyStep1Target: campaign.dailyStep1Target ?? "",
     });
     setEditingId(campaign._id);
+    setShowForm(true);
     setError("");
     setSuccess("");
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    scrollToForm();
+  }
+
+  // The form sits below the list now, so bring it into view rather than
+  // jumping to the top of the page as this used to.
+  function scrollToForm() {
+    if (typeof window === "undefined") return;
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById("campaign-form-card")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
 
   async function handleSubmit(e) {
@@ -390,7 +414,13 @@ export default function CampaignsPage() {
         body: JSON.stringify({ isActive: !campaign.isActive }),
       });
 
-      setSuccess(campaign.isActive ? "Campaign paused" : "Campaign resumed");
+      setSuccess(
+        campaign.isActive
+          ? "Campaign paused"
+          : campaign.lastCampaignSendAt
+            ? "Campaign resumed"
+            : "Campaign started — it will begin sending"
+      );
       await loadCampaigns();
     } catch (err) {
       setError(err.message || "Failed to update campaign");
@@ -517,278 +547,26 @@ export default function CampaignsPage() {
             <h1>Campaigns</h1>
             <p>Create and manage automation message sequences.</p>
           </div>
+          {!showForm && !editingId ? (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setShowForm(true);
+                setError("");
+                setSuccess("");
+                scrollToForm();
+              }}
+            >
+              New campaign
+            </button>
+          ) : null}
         </div>
 
         {error ? <p className="status-error">{error}</p> : null}
         {success ? <p className="status-success">{success}</p> : null}
 
-        <div className="campaigns-layout">
-          <section className="card">
-            <h2>{editingId ? "Edit Campaign" : "Create Campaign"}</h2>
-
-            {editingId ? (
-              <div className="editing-banner">
-                <span>Editing an existing campaign</span>
-                <button type="button" onClick={resetForm}>
-                  Cancel
-                </button>
-              </div>
-            ) : null}
-
-            <form className="campaign-form" onSubmit={handleSubmit}>
-              <label className="field-block">
-                <span>Campaign Name</span>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, name: e.target.value }))
-                  }
-                  placeholder="Example: Re-engagement Sequence"
-                  required
-                />
-              </label>
-
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={form.isActive}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, isActive: e.target.checked }))
-                  }
-                />
-                <span>Campaign is active</span>
-              </label>
-
-              <div className="field-block">
-                <span>Gap between texts</span>
-                <div className="gap-row">
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    value={form.gap.value}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, gap: { ...prev.gap, value: e.target.value } }))
-                    }
-                    aria-label="Gap between texts"
-                    required
-                  />
-                  <select
-                    value={form.gap.unit}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, gap: { ...prev.gap, unit: e.target.value } }))
-                    }
-                    aria-label="Gap unit"
-                  >
-                    <option value="seconds">seconds</option>
-                    <option value="minutes">minutes</option>
-                    <option value="hours">hours</option>
-                  </select>
-                </div>
-                <small className="muted">
-                  This campaign sends one text, then waits this long before the next
-                  ({paceText(form.gap, pace)}). Minimum: {formatGap(pace.minGap)} (Settings).
-                  Manual texts and AI replies aren&apos;t affected.
-                </small>
-              </div>
-
-              <label className="field-block">
-                <span>Daily target (new contacts)</span>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  placeholder="No daily target"
-                  value={form.dailyStep1Target}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, dailyStep1Target: e.target.value }))
-                  }
-                />
-                <small className="muted">
-                  Starts new contacts (step 1) until this many step-1 texts are{" "}
-                  <strong>delivered</strong> today; undelivered ones are replaced by more new
-                  contacts. Follow-up steps aren&apos;t limited by it. Leave empty for no target.
-                  {platform.limit ? ` Platform limit: ${platform.limit.toLocaleString()} texts a day (Settings).` : ""}
-                </small>
-              </label>
-
-              <div className="field-block schedule-block">
-                <span>Schedule</span>
-                <div className="day-picks" role="group" aria-label="Sending days">
-                  {DAYS.map((d) => (
-                    <label key={d.v} className="day-pick">
-                      <input
-                        type="checkbox"
-                        checked={form.schedule.sendDays.includes(d.v)}
-                        onChange={() =>
-                          setForm((prev) => {
-                            const set = new Set(prev.schedule.sendDays);
-                            if (set.has(d.v)) set.delete(d.v);
-                            else set.add(d.v);
-                            return { ...prev, schedule: { ...prev.schedule, sendDays: [...set].sort() } };
-                          })
-                        }
-                      />
-                      <span>{d.l}</span>
-                    </label>
-                  ))}
-                </div>
-
-                <div className="schedule-row">
-                  <label className="field-block">
-                    <span>Start date (empty = now)</span>
-                    <input type="date" value={form.schedule.startDate} onChange={(e) => setSchedule({ startDate: e.target.value })} />
-                  </label>
-                  <label className="field-block">
-                    <span>Start time</span>
-                    <input type="time" value={form.schedule.startTime} onChange={(e) => setSchedule({ startTime: e.target.value })} />
-                  </label>
-                </div>
-
-                <div className="schedule-row">
-                  <label className="field-block">
-                    <span>End after days</span>
-                    <input type="number" min="1" step="1" placeholder="—" value={form.schedule.endAfterDays} onChange={(e) => setSchedule({ endAfterDays: e.target.value })} />
-                  </label>
-                  <label className="field-block">
-                    <span>End after weeks</span>
-                    <input type="number" min="1" step="1" placeholder="—" value={form.schedule.endAfterWeeks} onChange={(e) => setSchedule({ endAfterWeeks: e.target.value })} />
-                  </label>
-                  <label className="field-block">
-                    <span>End after date</span>
-                    <input type="date" value={form.schedule.endOnDate} onChange={(e) => setSchedule({ endOnDate: e.target.value })} />
-                  </label>
-                </div>
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={form.schedule.untilContactsRunOut}
-                    onChange={(e) => setSchedule({ untilContactsRunOut: e.target.checked })}
-                  />
-                  <span>End when every contact has had step 1</span>
-                </label>
-                <small className="muted">
-                  Dates and times are in the account timezone ({accountTz}). With several end rules the
-                  campaign ends at whichever comes first; after that no new contacts start and the ones
-                  already in it finish their steps. A step due on a non-sending day waits for the next one.
-                </small>
-              </div>
-
-              <div className="steps-header">
-                <h3>Steps ({totalSteps})</h3>
-                <button type="button" onClick={addStep}>
-                  Add Step
-                </button>
-              </div>
-
-              <div className="steps-list">
-                {form.steps.map((step, index) => (
-                  <div key={index} className="step-card">
-                    <div className="step-card-top">
-                      <strong>Step {index + 1}</strong>
-                      <button
-                        type="button"
-                        onClick={() => removeStep(index)}
-                        disabled={form.steps.length === 1}
-                      >
-                        Remove
-                      </button>
-                    </div>
-
-                    {index > 0 ? (
-                      <label className="field-block">
-                        <span>Starts</span>
-                        <select
-                          value={step.start?.type || "afterPrevious"}
-                          onChange={(e) => updateStepStart(index, { type: e.target.value })}
-                        >
-                          <option value="afterPrevious">After the previous step is delivered</option>
-                          <option value="fixedAt">From a fixed date</option>
-                        </select>
-                      </label>
-                    ) : null}
-
-                    {index > 0 && step.start?.type === "fixedAt" ? (
-                      <div className="schedule-row">
-                        <label className="field-block">
-                          <span>Not before</span>
-                          <input
-                            type="date"
-                            value={step.start.date}
-                            onChange={(e) => updateStepStart(index, { date: e.target.value })}
-                            required
-                          />
-                        </label>
-                        <label className="field-block">
-                          <span>Time</span>
-                          <input
-                            type="time"
-                            value={step.start.time}
-                            onChange={(e) => updateStepStart(index, { time: e.target.value })}
-                          />
-                        </label>
-                        <label className="field-block">
-                          <span>Minimum wait (hours)</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.5"
-                            value={step.start.minWaitHours}
-                            onChange={(e) => updateStepStart(index, { minWaitHours: e.target.value })}
-                          />
-                        </label>
-                        <small className="muted schedule-hint">
-                          From this date, each contact gets this step once the minimum wait has passed
-                          since their own previous step was delivered ({accountTz}).
-                        </small>
-                      </div>
-                    ) : (
-                      <label className="field-block">
-                        <span>{index === 0 ? "Delay hours (after enrolling)" : "Delay hours (after the previous step is delivered)"}</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={step.delayHours}
-                          onChange={(e) =>
-                            updateStep(index, "delayHours", e.target.value)
-                          }
-                        />
-                      </label>
-                    )}
-
-                    <label className="field-block">
-                      <span>Message Body</span>
-                      <textarea
-                        rows="4"
-                        value={step.body}
-                        onChange={(e) => updateStep(index, "body", e.target.value)}
-                        placeholder="Type step message..."
-                        required
-                      />
-                    </label>
-                  </div>
-                ))}
-              </div>
-
-              <div className="form-actions">
-                {editingId ? (
-                  <button type="button" className="secondary-button" onClick={resetForm}>
-                    Cancel
-                  </button>
-                ) : null}
-                <button type="submit" disabled={saving}>
-                  {saving
-                    ? "Saving..."
-                    : editingId
-                    ? "Save Changes"
-                    : "Create Campaign"}
-                </button>
-              </div>
-            </form>
-          </section>
-
+        <div className="campaigns-stack">
           <section className="card">
             <h2>Existing Campaigns</h2>
 
@@ -948,9 +726,19 @@ export default function CampaignsPage() {
                               type="button"
                               onClick={() => toggleActive(campaign)}
                               disabled={busyId === campaign._id}
-                              title={campaign.isActive ? "Pause: hold sending, resume any time" : "Resume sending"}
+                              title={
+                                campaign.isActive
+                                  ? "Pause: hold sending, resume any time"
+                                  : campaign.lastCampaignSendAt
+                                    ? "Resume sending"
+                                    : "Start sending for the first time"
+                              }
                             >
-                              {campaign.isActive ? "Pause" : "Resume"}
+                              {campaign.isActive
+                                ? "Pause"
+                                : campaign.lastCampaignSendAt
+                                  ? "Resume"
+                                  : "Start"}
                             </button>
                             <button
                               type="button"
@@ -990,6 +778,286 @@ export default function CampaignsPage() {
               <p>No campaigns yet.</p>
             )}
           </section>
+          {showForm || editingId ? (
+            <section className="card" id="campaign-form-card">
+              <div className="card-head">
+                <h2>{editingId ? "Edit Campaign" : "Create Campaign"}</h2>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={resetForm}
+                >
+                  {editingId ? "Cancel edit" : "Close"}
+                </button>
+              </div>
+
+              {editingId ? (
+                <div className="editing-banner">
+                  <span>Editing an existing campaign</span>
+                </div>
+              ) : null}
+
+              <form className="campaign-form" onSubmit={handleSubmit}>
+                <label className="field-block">
+                  <span>Campaign Name</span>
+                  <input
+                    type="text"
+                    value={form.name}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, name: e.target.value }))
+                    }
+                    placeholder="Example: Re-engagement Sequence"
+                    required
+                  />
+                </label>
+
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={form.isActive}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, isActive: e.target.checked }))
+                    }
+                  />
+                  <span>
+                    Campaign is active
+                    <small className="field-hint">
+                      {form.isActive
+                        ? "This campaign can send texts as soon as contacts are enrolled."
+                        : "Off: nothing is sent and contacts can't be enrolled. You can start it from the list later."}
+                    </small>
+                  </span>
+                </label>
+
+                <div className="field-block">
+                  <span>Gap between texts</span>
+                  <div className="gap-row">
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={form.gap.value}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, gap: { ...prev.gap, value: e.target.value } }))
+                      }
+                      aria-label="Gap between texts"
+                      required
+                    />
+                    <select
+                      value={form.gap.unit}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, gap: { ...prev.gap, unit: e.target.value } }))
+                      }
+                      aria-label="Gap unit"
+                    >
+                      <option value="seconds">seconds</option>
+                      <option value="minutes">minutes</option>
+                      <option value="hours">hours</option>
+                    </select>
+                  </div>
+                  <small className="muted">
+                    This campaign sends one text, then waits this long before the next
+                    ({paceText(form.gap, pace)}). Minimum: {formatGap(pace.minGap)} (Settings).
+                    Manual texts and AI replies aren&apos;t affected.
+                  </small>
+                </div>
+
+                <label className="field-block">
+                  <span>Daily target (new contacts)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder="No daily target"
+                    value={form.dailyStep1Target}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, dailyStep1Target: e.target.value }))
+                    }
+                  />
+                  <small className="muted">
+                    Starts new contacts (step 1) until this many step-1 texts are{" "}
+                    <strong>delivered</strong> today; undelivered ones are replaced by more new
+                    contacts. Follow-up steps aren&apos;t limited by it. Leave empty for no target.
+                    {platform.limit ? ` Platform limit: ${platform.limit.toLocaleString()} texts a day (Settings).` : ""}
+                  </small>
+                </label>
+
+                <div className="field-block schedule-block">
+                  <span>Schedule</span>
+                  <div className="day-picks" role="group" aria-label="Sending days">
+                    {DAYS.map((d) => (
+                      <label key={d.v} className="day-pick">
+                        <input
+                          type="checkbox"
+                          checked={form.schedule.sendDays.includes(d.v)}
+                          onChange={() =>
+                            setForm((prev) => {
+                              const set = new Set(prev.schedule.sendDays);
+                              if (set.has(d.v)) set.delete(d.v);
+                              else set.add(d.v);
+                              return { ...prev, schedule: { ...prev.schedule, sendDays: [...set].sort() } };
+                            })
+                          }
+                        />
+                        <span>{d.l}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="schedule-row">
+                    <label className="field-block">
+                      <span>Start date (empty = now)</span>
+                      <input type="date" value={form.schedule.startDate} onChange={(e) => setSchedule({ startDate: e.target.value })} />
+                    </label>
+                    <label className="field-block">
+                      <span>Start time</span>
+                      <input type="time" value={form.schedule.startTime} onChange={(e) => setSchedule({ startTime: e.target.value })} />
+                    </label>
+                  </div>
+
+                  <div className="schedule-row">
+                    <label className="field-block">
+                      <span>End after days</span>
+                      <input type="number" min="1" step="1" placeholder="—" value={form.schedule.endAfterDays} onChange={(e) => setSchedule({ endAfterDays: e.target.value })} />
+                    </label>
+                    <label className="field-block">
+                      <span>End after weeks</span>
+                      <input type="number" min="1" step="1" placeholder="—" value={form.schedule.endAfterWeeks} onChange={(e) => setSchedule({ endAfterWeeks: e.target.value })} />
+                    </label>
+                    <label className="field-block">
+                      <span>End after date</span>
+                      <input type="date" value={form.schedule.endOnDate} onChange={(e) => setSchedule({ endOnDate: e.target.value })} />
+                    </label>
+                  </div>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={form.schedule.untilContactsRunOut}
+                      onChange={(e) => setSchedule({ untilContactsRunOut: e.target.checked })}
+                    />
+                    <span>End when every contact has had step 1</span>
+                  </label>
+                  <small className="muted">
+                    Dates and times are in the account timezone ({accountTz}). With several end rules the
+                    campaign ends at whichever comes first; after that no new contacts start and the ones
+                    already in it finish their steps. A step due on a non-sending day waits for the next one.
+                  </small>
+                </div>
+
+                <div className="steps-header">
+                  <h3>Steps ({totalSteps})</h3>
+                  <button type="button" onClick={addStep}>
+                    Add Step
+                  </button>
+                </div>
+
+                <div className="steps-list">
+                  {form.steps.map((step, index) => (
+                    <div key={index} className="step-card">
+                      <div className="step-card-top">
+                        <strong>Step {index + 1}</strong>
+                        <button
+                          type="button"
+                          onClick={() => removeStep(index)}
+                          disabled={form.steps.length === 1}
+                        >
+                          Remove
+                        </button>
+                      </div>
+
+                      {index > 0 ? (
+                        <label className="field-block">
+                          <span>Starts</span>
+                          <select
+                            value={step.start?.type || "afterPrevious"}
+                            onChange={(e) => updateStepStart(index, { type: e.target.value })}
+                          >
+                            <option value="afterPrevious">After the previous step is delivered</option>
+                            <option value="fixedAt">From a fixed date</option>
+                          </select>
+                        </label>
+                      ) : null}
+
+                      {index > 0 && step.start?.type === "fixedAt" ? (
+                        <div className="schedule-row">
+                          <label className="field-block">
+                            <span>Not before</span>
+                            <input
+                              type="date"
+                              value={step.start.date}
+                              onChange={(e) => updateStepStart(index, { date: e.target.value })}
+                              required
+                            />
+                          </label>
+                          <label className="field-block">
+                            <span>Time</span>
+                            <input
+                              type="time"
+                              value={step.start.time}
+                              onChange={(e) => updateStepStart(index, { time: e.target.value })}
+                            />
+                          </label>
+                          <label className="field-block">
+                            <span>Minimum wait (hours)</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              value={step.start.minWaitHours}
+                              onChange={(e) => updateStepStart(index, { minWaitHours: e.target.value })}
+                            />
+                          </label>
+                          <small className="muted schedule-hint">
+                            From this date, each contact gets this step once the minimum wait has passed
+                            since their own previous step was delivered ({accountTz}).
+                          </small>
+                        </div>
+                      ) : (
+                        <label className="field-block">
+                          <span>{index === 0 ? "Delay hours (after enrolling)" : "Delay hours (after the previous step is delivered)"}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={step.delayHours}
+                            onChange={(e) =>
+                              updateStep(index, "delayHours", e.target.value)
+                            }
+                          />
+                        </label>
+                      )}
+
+                      <label className="field-block">
+                        <span>Message Body</span>
+                        <textarea
+                          rows="4"
+                          value={step.body}
+                          onChange={(e) => updateStep(index, "body", e.target.value)}
+                          placeholder="Type step message..."
+                          required
+                        />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="form-actions">
+                  {editingId ? (
+                    <button type="button" className="secondary-button" onClick={resetForm}>
+                      Cancel
+                    </button>
+                  ) : null}
+                  <button type="submit" disabled={saving}>
+                    {saving
+                      ? "Saving..."
+                      : editingId
+                      ? "Save Changes"
+                      : "Create Campaign"}
+                  </button>
+                </div>
+              </form>
+            </section>
+          ) : null}
         </div>
       </div>
 
