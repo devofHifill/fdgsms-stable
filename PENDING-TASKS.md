@@ -36,7 +36,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ⬜ | | |
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ⬜ | | |
-| P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ⬜ | | |
+| P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | 🟨 | `fix/inbox-dates-and-statuses` | |
 | P21 | A new campaign is active by default | The form opens with "active" ticked, on a system that sends real texts | ⬜ | | |
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ⬜ | | |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ⬜ | | |
@@ -328,6 +328,25 @@ Two wording/format problems in the Inbox that make it harder to read than it nee
   "we took it", and it means nothing to a human. "Sent, no delivery report yet" says the same
   thing truthfully. Same for the chat header's "Status: stopped", which doesn't say that the
   contact replied — which is why it stopped.
+
+**Done on `fix/inbox-dates-and-statuses` (2026-12-21).**
+
+- **Timestamps.** The conversation list now shows a clock only for today; yesterday reads
+  "Yesterday", this year "2 Apr", earlier "14 Nov 2025". The column is narrow, so the full
+  "Thu, Apr 2, 2026, 08:30 PM" is on the hover title instead. The chat pane already had day
+  separators, so only the list needed the date; its bubble times got the same hover title.
+- **Message statuses.** `messageStatusLabel` maps Twilio's words to plain English, with
+  `accepted` → "Sent, no delivery report yet" as proposed. `sent` maps to the same phrase, since
+  to a reader both mean the same thing; the raw Twilio value is kept on the hover title so it is
+  still debuggable. `.msg-status` lost its `text-transform: capitalize`, which would otherwise
+  have rendered "Sent, No Delivery Report Yet".
+- **Header.** "Status: stopped" now reads "Stopped, contact replied", from a map over every
+  `stopReason` the server writes, including the `undelivered_step_N` and `undeliverable_CODE`
+  patterns. A reason is shown only for stopped/paused/failed — on a completed run it just read
+  "Finished, sequence finished".
+
+Verified against all four date branches and the `accepted`, `queued` and `failed` statuses by
+briefly editing local rows, which were then restored.
 
 ### P21. A new campaign is active by default
 On the Campaigns page, "Campaign is active" is **checked when the form opens**. On a system that

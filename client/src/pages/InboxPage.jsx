@@ -61,6 +61,117 @@ function dayLabel(value) {
   return d.toLocaleDateString([], { day: "2-digit", month: "short", year: "numeric" });
 }
 
+// Conversation-list stamp. The column is narrow, so only today's rows show a
+// clock; anything older shows a date, which is the point — the list mixes
+// months and a bare "01:18 AM" gives no way to tell them apart.
+function listStamp(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  if (same(d, today)) {
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  if (same(d, yesterday)) return "Yesterday";
+  if (d.getFullYear() === today.getFullYear()) {
+    return d.toLocaleDateString([], { day: "numeric", month: "short" });
+  }
+  return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+}
+
+// Full date and time, for the title of a stamp that had to be shortened.
+function fullStamp(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString([], {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+// Twilio's own words for a message status are not meant for people reading an
+// inbox: "accepted" only means Twilio took the message, not that it arrived.
+const MESSAGE_STATUS_LABELS = {
+  queued: "Queued",
+  accepted: "Sent, no delivery report yet",
+  sending: "Sending",
+  sent: "Sent, no delivery report yet",
+  delivered: "Delivered",
+  undelivered: "Not delivered",
+  failed: "Failed to send",
+  received: "Received",
+  unknown: "Status unknown",
+};
+
+function messageStatusLabel(status) {
+  const key = String(status || "").toLowerCase();
+  return MESSAGE_STATUS_LABELS[key] || key;
+}
+
+const ENROLLMENT_STATUS_LABELS = {
+  active: "Active",
+  paused: "Paused",
+  completed: "Finished",
+  stopped: "Stopped",
+  replied: "Replied",
+  failed: "Failed",
+};
+
+// Why an enrollment stopped. Without this the header says "stopped" and leaves
+// out the thing that matters — usually that the contact wrote back.
+const STOP_REASON_LABELS = {
+  replied: "contact replied",
+  opted_out: "contact opted out",
+  opt_out: "contact opted out",
+  unsubscribed: "contact opted out",
+  do_not_text_list: "on the do-not-text list",
+  manual: "stopped by hand",
+  manual_pause: "paused by hand",
+  campaign_stopped: "campaign was stopped",
+  no_delivery_report: "no delivery report came back",
+  missing_phone: "no phone number",
+  invalid_phone: "phone number isn't valid",
+  non_sms_number: "number can't receive texts",
+  send_failed: "sending failed",
+};
+
+function stopReasonLabel(reason) {
+  const key = String(reason || "").trim();
+  if (!key) return "";
+  if (STOP_REASON_LABELS[key]) return STOP_REASON_LABELS[key];
+  const undelivered = key.match(/^undelivered_step_(\d+)$/);
+  if (undelivered) return `step ${undelivered[1]} wasn't delivered`;
+  const undeliverable = key.match(/^undeliverable_(.+)$/);
+  if (undeliverable) return `carrier rejected it (code ${undeliverable[1]})`;
+  return key.replace(/_/g, " ");
+}
+
+// A reason only explains something when the run ended early. On a finished
+// sequence it is noise ("Finished, sequence finished").
+const STATUSES_WORTH_A_REASON = ["stopped", "paused", "failed"];
+
+// "Campaign • Stopped, contact replied • Step 2"
+function enrollmentSummary(enrollment) {
+  if (!enrollment) return "No active sequence";
+  const name = enrollment.campaignId?.name || "Campaign";
+  const status =
+    ENROLLMENT_STATUS_LABELS[enrollment.status] || enrollment.status || "Unknown";
+  const reason = STATUSES_WORTH_A_REASON.includes(enrollment.status)
+    ? stopReasonLabel(enrollment.stopReason)
+    : "";
+  const statusText = reason ? `${status}, ${reason}` : status;
+  const step = enrollment.currentStep ? ` • Step ${enrollment.currentStep}` : "";
+  return `${name} • ${statusText}${step}`;
+}
+
 // Rough SMS segmentation (GSM-7: 160 single / 153 concatenated).
 function smsInfo(text) {
   const len = text.length;
@@ -897,16 +1008,11 @@ export default function InboxPage() {
                       <span className="conv-name">
                         {c.contact?.fullName || "Unknown"}
                       </span>
-                      <span className="conv-time">
+                      <span className="conv-time" title={fullStamp(c.lastMessageAt)}>
                         {unread > 0 ? (
                           <span className="conv-unread">{unread}</span>
                         ) : null}
-                        {c.lastMessageAt
-                          ? new Date(c.lastMessageAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                          : ""}
+                        {listStamp(c.lastMessageAt)}
                       </span>
                     </span>
                     <span className="conv-preview">
@@ -946,9 +1052,7 @@ export default function InboxPage() {
                   <div className="chat-header-main">
                     <div className="chat-title">{active.contact?.fullName}</div>
                     <div className="chat-subtitle">
-                      {enrollment
-                        ? `${enrollment.campaignId?.name || "Campaign"} • Status: ${enrollment.status} • Current Step: ${enrollment.currentStep || "-"}`
-                        : "No active sequence"}
+                      {enrollmentSummary(enrollment)}
                     </div>
                   </div>
                 </div>
@@ -1023,7 +1127,7 @@ export default function InboxPage() {
                           {item.message.stepNumber ? (
                             <span>Step {item.message.stepNumber}</span>
                           ) : null}
-                          <span>
+                          <span title={fullStamp(item.message.createdAt)}>
                             {new Date(item.message.createdAt).toLocaleTimeString([], {
                               hour: "2-digit",
                               minute: "2-digit",
@@ -1032,8 +1136,9 @@ export default function InboxPage() {
                           {item.message.direction === "outbound" && item.message.status ? (
                             <span
                               className={`msg-status ${FAILED_STATUSES.includes(item.message.status) ? "bad" : ""}`}
+                              title={`Twilio status: ${item.message.status}`}
                             >
-                              {item.message.status}
+                              {messageStatusLabel(item.message.status)}
                             </span>
                           ) : null}
                           {item.message.direction === "outbound" &&
