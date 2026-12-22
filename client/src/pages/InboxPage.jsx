@@ -200,6 +200,10 @@ export default function InboxPage() {
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  // P11: narrow the list to a day or a range. Sent to the server rather than
+  // filtered here, so the total matches and a big inbox is not all shipped.
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [showJump, setShowJump] = useState(false);
 
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -281,7 +285,11 @@ export default function InboxPage() {
 
   const loadConversations = useCallback(async () => {
     try {
-      const data = await apiFetch("/conversations");
+      const params = new URLSearchParams();
+      if (dateFrom) params.set("from", dateFrom);
+      if (dateTo) params.set("to", dateTo);
+      const qs = params.toString();
+      const data = await apiFetch(`/conversations${qs ? `?${qs}` : ""}`);
       const items = Array.isArray(data.items) ? data.items : [];
 
       setConversations(items);
@@ -298,7 +306,7 @@ export default function InboxPage() {
     } finally {
       setLoadingConversations(false);
     }
-  }, []);
+  }, [dateFrom, dateTo]);
 
   const loadMessages = useCallback(
     async (contactId, options = {}) => {
@@ -920,6 +928,43 @@ export default function InboxPage() {
                   {f.label}
                 </button>
               ))}
+            </div>
+
+            <div className="inbox-dates">
+              <label>
+                <span>From</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  aria-label="Show conversations from this date"
+                />
+              </label>
+
+              <label>
+                <span>To</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  aria-label="Show conversations up to this date"
+                />
+              </label>
+
+              {dateFrom || dateTo ? (
+                <button
+                  type="button"
+                  className="inbox-dates-clear"
+                  onClick={() => {
+                    setDateFrom("");
+                    setDateTo("");
+                  }}
+                >
+                  Clear dates
+                </button>
+              ) : null}
             </div>
 
             {selectedIds.size > 0 ? (

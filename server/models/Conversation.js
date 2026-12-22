@@ -74,4 +74,7 @@ const conversationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// P11: every list call sorts on this, and the date filter now ranges over it.
+conversationSchema.index({ lastMessageAt: -1 });
+
 export default mongoose.model("Conversation", conversationSchema);
