@@ -5,6 +5,7 @@
 // It includes anything else that uses the same Twilio account. Twilio's day
 // and month run on UTC, and usage can lag by a few minutes.
 import { getTwilioClient } from "./twilioService.js";
+import { buildOtherBreakdown } from "../utils/spendBreakdown.js";
 
 export const SPEND_CACHE_MS = 5 * 60 * 1000;
 export const SPEND_MIN_REFRESH_MS = 30 * 1000;
@@ -22,7 +23,9 @@ const num = (v) => {
 };
 const round = (n) => Math.round(n * 1e4) / 1e4;
 
-// Usage records for one period → { total, unit, lines: [...], other }.
+// Usage records for one period → { total, unit, lines: [...], other,
+// otherBreakdown }. otherBreakdown (P1) names what makes up "other", or is
+// null when the figures can't be made to add up safely; see spendBreakdown.js.
 export function summarizeUsage(records = []) {
   const byCategory = new Map(records.map((r) => [String(r.category || ""), r]));
   const unit = String(records.find((r) => r.priceUnit)?.priceUnit || "usd").toUpperCase();
@@ -45,12 +48,20 @@ export function summarizeUsage(records = []) {
   const total = totalRecord ? num(totalRecord.price) : known;
   const other = Math.max(round(total - known), 0);
 
+  // P1: name what's inside "other". The categories already shown as lines are
+  // excluded with their whole subtrees, so nothing is counted twice.
+  const otherBreakdown = buildOtherBreakdown(records, {
+    other,
+    exclude: SPEND_LINES.flatMap((line) => line.categories),
+  });
+
   const r0 = records[0];
   return {
     total: round(total),
     unit,
     lines,
     other,
+    otherBreakdown,
     startDate: r0?.startDate ? new Date(r0.startDate).toISOString().slice(0, 10) : null,
     endDate: r0?.endDate ? new Date(r0.endDate).toISOString().slice(0, 10) : null,
   };

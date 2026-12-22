@@ -1299,6 +1299,13 @@ a.list-row + a.list-row { margin-top: var(--s2); }
 .spend-lines dt { color: var(--muted); }
 .spend-lines dt small { color: var(--dim); }
 .spend-lines dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* P1: the lines that say what "Other" Twilio spend is made of. Indented and
+   quieter than the figures above them, because they are a detail of the Other
+   line, not more lines of the same rank. These beat `.spend-lines dt` (0,1,1)
+   on specificity at (0,2,1), so no !important is needed. */
+.spend-lines .spend-sub { padding-left: 14px; font-size: 12.5px; }
+.spend-lines .spend-sub dt { color: var(--dim); }
+.spend-lines .spend-sub dd { font-weight: 600; color: var(--muted); }
 .spend-note { font-size: 12px; margin: var(--s4) 0 0; }
 @media (max-width: 900px) { .spend-grid { grid-template-columns: 1fr; } }
 

@@ -17,7 +17,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 
 | #  | Task | Why | Status | Branch | PR |
 |----|------|-----|--------|--------|----|
-| P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | ⬜ | | |
+| P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | ✅ | `feat/spend-breakdown` | #110 |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Retire staging | Decided 2026-12-22: branch already gone, server a month stale | 🟨 | `docs/retire-staging` | #109 |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | 🟨 | `fix/close-api-bypass-port` | #108 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 17 / 23 done
+**Progress:** 18 / 23 done
 
 ## Details
 
@@ -53,6 +53,59 @@ Most likely carrier fees per text and A2P 10DLC registration fees, but not confi
 **Plan:** read the same usage records and list the biggest non-zero categories inside "Other"
 (e.g. carrier fees, 10DLC fees) with their own lines, so the card adds up and says what each is.
 No extra Twilio cost: reading usage records is free.
+
+**Built 2026-12-22 (branch `feat/spend-breakdown`); needs no live data to work.**
+
+This turned out to need no new call to Twilio. "Other" was a **subtraction**, not a bucket:
+`summarizeUsage()` computed it as `totalprice` minus the three lines it knows (`sms`, `lookups`,
+`phonenumbers`). The usage records it already had in hand carried every other category too — the
+code simply ignored them.
+
+**Why it had been left as one line:** Twilio's categories overlap. `sms` is a rollup over
+`sms-outbound`, `sms-outbound-longcode` and more, and `totalprice` is the grand total, so summing
+every category that isn't already a line would count the same money several times. Subtraction
+was the safe choice.
+
+**New `server/utils/spendBreakdown.js`** handles that with three rules:
+1. drop `totalprice` and anything inside a subtree already shown as a line (matched on the `-`
+   boundary, so `smsfoo` is not mistaken for a child of `sms`);
+2. among what is left, drop any category that is an ancestor of another one present, keeping the
+   leaves;
+3. add a remainder line for whatever the leaves don't account for, so the breakdown always adds
+   up to "Other" exactly — and if the leaves come to **more** than "Other", an overlap slipped
+   through, so report nothing and let the card fall back to the single "Other" line.
+
+Rule 3 is what makes this safe to ship without live data: it can show a correct breakdown, or a
+partial one with the rest named "Everything else", but never figures that double-count.
+
+Labels come from Twilio's own `description` on each usage record, falling back to a prettified
+slug, so no category names are guessed.
+
+**Checked:** 19 new unit tests (252 server, up from 233), client 16, lint unchanged from the
+pre-existing baseline (1 error, 2 warnings), build clean. Against a stubbed November matching the
+ticket's figures ($159.00 total, $46.10 other), the card returns Carrier Fees $40.00 and A2P
+10DLC Registration Fees $6.10, remainder 0, with `sms-outbound` correctly absent and the whole
+card adding to $159.00.
+
+**Checked in the browser** (the user signed in; the spend response was stubbed, then restored).
+Both periods render and add up on screen: this month $159.00 = Texts $100.00 + Lookups $9.90 +
+Number rental $3.00 + Other $46.10, with Other opening into Carrier Fees $40.00 (12,040) and A2P
+10DLC Registration Fees $6.10 (1); today exercised the partial path, Other $2.00 = Calls $1.20 +
+Everything else $0.80. Sub-lines indent 14px against 0px, 12.5px against 13.5px, and at 375px the
+grid collapses to one column with `docOverflowX` 0 and the longest label fitting.
+
+**The browser pass found a real defect, now fixed.** The card's `money()` used four decimals for
+anything under $1, so an 80-cent remainder rendered as **"$0.8000"** beside "$1.20". The rule
+exists so a per-text price of about $0.0083 isn't shown as $0.00, which is right — the threshold
+was wrong. It is now a cent, with `Math.abs` so a credit formats the same way. Only this card's
+copy was touched; `CampaignReportPage.jsx` has its own and is out of scope.
+
+**Also verified rather than assumed:** `--dim` really is quieter than `--muted` in *both* themes
+(dark #6b7889 vs #9aa7b8 on #0a0e14; light #8593a3 vs #5a6776 on #eef2f7), so the sub-lines read
+as subordinate either way.
+
+**Still unconfirmed:** which categories November really contains. The fallback means a wrong
+guess shows the old single "Other" line rather than bad figures.
 
 ### P2. Look up the real status and price of old "accepted" texts
 Before fix #18 (delivery reports), campaign texts were saved as "accepted" and never updated.
