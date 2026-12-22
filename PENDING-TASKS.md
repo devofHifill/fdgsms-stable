@@ -22,7 +22,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
-| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ⬜ | | |
+| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | 🟨 | `fix/inbox-links` | Links done; MMS needs a decision |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ⬜ | | |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
@@ -108,6 +108,42 @@ proxies them per request (nothing stored on our side, breaks if Twilio deletes t
 webhook downloads each file into `uploads/` (works forever, uses disk, needs a size cap). Proxying
 is less work; downloading is safer for the record. Also worth knowing: sending pictures costs more
 per message than plain texts, if outbound MMS is ever wanted too.
+
+**Half done 2026-12-22 (branch `fix/inbox-links`): links are clickable. The picture side is not
+started — it is waiting on the decision below.**
+
+The two files this ticket named are dead code. Nothing imports `ChatWindow.jsx`, and it is the root
+of the whole set (`ChatWindow` → `MessageList` → `MessageBubble`, and `ChatList` → `ChatItem`);
+`ChatHeader.jsx`, `MessageInput.jsx` and `Sidebar.jsx` look like the same leftover. The inbox the
+app actually serves builds its bubbles inline in `InboxPage.jsx`, so fixing the named files would
+have changed nothing on screen. Deleting that set is worth a ticket of its own; not raised yet.
+
+What was done instead:
+- `client/src/utils/linkify.js` — splits message text into text and link parts. Only `http://`,
+  `https://` and `www.` are matched, on purpose: matching bare domains turns "Thanks.Call me" into
+  a link, and matching any scheme would let a contact send `javascript:` or `data:` and have it
+  rendered as something clickable.
+- `client/src/components/Linkified.jsx` — renders those parts as React children, so the text is
+  still text. There is no `innerHTML` anywhere in this path; a contact cannot text us markup.
+  Links get `target="_blank"` and `rel="noopener noreferrer"`.
+- `App.css` — the global rule is `a { color: inherit; text-decoration: none }`, so without a rule
+  of its own a link in a bubble looked exactly like the text around it. Colour stays inherited
+  because inbound and outbound bubbles have different backgrounds; the underline reads on both.
+
+**The preview line in the conversation list was deliberately left alone.** That line sits inside a
+row whose whole job is to open the conversation, so a link there would swallow the click that
+selects the chat. The ticket asked for it; the bubble is where a link is actually usable.
+
+Tested: 16 unit tests via `npm --prefix client test`, using Node's own test runner — no new
+dependency. They cover trailing punctuation (`https://example.com.` keeps the full stop out of the
+link), balanced brackets (`.../Foo_(bar))`), two links in one message, and that `javascript:`,
+`data:`, `file:` and `vbscript:` are never linked. Checked on screen too: a message containing all
+four cases rendered 3 anchors with the right `href`s, left `javascript:alert(1)` as plain text, and
+produced no tags in `innerHTML`. The test message was deleted afterwards.
+
+**Still to decide before the picture side can start** (unchanged from the plan above): proxy
+Twilio's media per request, or download it into `uploads/` at webhook time.
+
 
 ### P7. Finding things on the Enrollments page — status filter and search
 Enrollments can be `active`, `paused`, `completed`, `stopped`, `replied` or `failed`, and the page

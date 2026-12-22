@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2, MailOpen, Mail, Tag, Download } from "lucide-react";
 import { apiFetch } from "../services/api";
 import AppLayout from "../components/AppLayout";
+import Linkified from "../components/Linkified";
 import { useTimeZone } from "../context/TimezoneContext";
 import { dayKey, formatTime, formatDate, formatDateTime } from "../utils/timezones";
 
@@ -1150,7 +1151,9 @@ export default function InboxPage() {
                           <Trash2 size={14} />
                         </button>
 
-                        <div className="bubble-body">{item.message.body}</div>
+                        <div className="bubble-body">
+                          <Linkified text={item.message.body} />
+                        </div>
 
                         <div className="bubble-meta">
                           <span>{item.message.messageType || item.message.direction}</span>
