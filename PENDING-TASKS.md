@@ -21,7 +21,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
-| P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | 🟨 | `feat/delete-finished-campaign` | |
+| P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | 🟨 | `feat/delete-finished-campaign` | #106 |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
