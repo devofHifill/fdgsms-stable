@@ -17,8 +17,15 @@ services:
     build: ./server
     container_name: fdgsms-server
     restart: unless-stopped
+    # Bound to localhost, not 0.0.0.0. Traefik reaches this container over the
+    # shared n8n_default network on port 4000, not through a published port,
+    # so routing is unaffected. Published on every interface the API can be
+    # reached directly, around Traefik — and because the app runs with
+    # `trust proxy` (server/index.js), a direct caller can set its own
+    # X-Forwarded-For and dodge the per-IP login limit. Keeping the mapping on
+    # 127.0.0.1 leaves `curl localhost:5000` working on the box itself.
     ports:
-      - "5000:4000"
+      - "127.0.0.1:5000:4000"
     environment:
       PORT: 4000
       MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/${MONGO_DB:-fdgsms}?authSource=admin
