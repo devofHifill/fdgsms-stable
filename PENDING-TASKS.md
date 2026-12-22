@@ -19,7 +19,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 |----|------|-----|--------|--------|----|
 | P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | ⬜ | | |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
-| P3 | Retire staging | Decided 2026-12-22: branch already gone, server a month stale | 🟨 | `docs/retire-staging` | |
+| P3 | Retire staging | Decided 2026-12-22: branch already gone, server a month stale | 🟨 | `docs/retire-staging` | #109 |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | 🟨 | `feat/delete-finished-campaign` | #106 |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
