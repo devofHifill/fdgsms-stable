@@ -31,6 +31,7 @@ import {
 } from "../utils/campaignSchedule.js";
 import { updateCampaignStates } from "../services/campaignScheduleService.js";
 import { backfillMessagePrices } from "../services/messagePriceService.js";
+import { enforceLowBalance } from "../services/twilioBalanceService.js";
 import {
   dayStart,
   platformLimitOf,
@@ -154,6 +155,11 @@ async function automationCycle() {
       // Campaign plan C6: Twilio prices for the campaign report's cost.
       await backfillMessagePrices(now).catch((error) => {
         console.error("backfillMessagePrices error:", error);
+      });
+      // P13: stop sending before the Twilio account runs out of money. A
+      // balance that cannot be read pauses nothing — see utils/lowBalance.js.
+      await enforceLowBalance().catch((error) => {
+        console.error("enforceLowBalance error:", error);
       });
     }
 

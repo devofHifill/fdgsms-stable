@@ -29,7 +29,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ✅ | `fix/contact-first-names` | #102 |
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ✅ | `fix/inbox-date-filter` | #103 |
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ✅ | `fix/campaign-finishing` | #99 |
-| P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
+| P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ✅ | `feat/low-balance-guard` | #107 |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ✅ | `fix/report-delivered-per-step` | #100 |
 | P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 16 / 23 done
+**Progress:** 17 / 23 done
 
 ## Details
 
@@ -504,6 +504,47 @@ configurable in Settings next to the other automation settings, default **$5**.
 resumed by hand (auto-resume is friendlier but can restart sending unattended), and whether
 anything should be sent out when it trips — there's no email or alerting in the app today, so a
 system log plus a banner may be all there is.
+
+**Done 2026-12-22 (branch `feat/low-balance-guard`).** The automation worker's slow sweep
+(once a minute) reads the Twilio balance and, at or below the limit, pauses every active
+campaign. Limit in Settings, default **5** in the account currency.
+
+**Both open questions were decided by following the undelivered auto-pause**, which already
+exists and does the same job for a different cause:
+- **No auto-resume.** Topping up does not restart anything; you press Resume on each campaign,
+  exactly as after an undelivered pause. Money running out is usually a surprise, and campaigns
+  quietly restarting unattended is worse than switching them back on.
+- **Nothing is sent out.** There is no email or alerting in the app, so it writes a warn system
+  log and the reason lands in each campaign's `pausedReason`, where the UI already shows it.
+  Pausing uses the same three fields (`isActive`, `pausedReason`, `autoPausedAt`), so a campaign
+  stopped for either reason looks and resumes identically.
+
+**The rule that matters most: a balance that cannot be read is not a low balance.** Twilio being
+unreachable for a minute must never pause every campaign on the platform. Tests cover a failed
+read, a missing balance, a non-numeric one and an unconfigured account — all pause nothing.
+
+Three traps found while writing the tests, all the same root cause — **`Number(null)`,
+`Number("")` and `Number(" ")` are `0`**, and zero means "empty account":
+- a `null` balance from Twilio would have paused everything;
+- an empty-string balance likewise;
+- a `null` threshold would have been read as a limit of 0 rather than "not set".
+
+`toFiniteNumber` now rejects all of those. An absent limit falls back to the default; a present
+but nonsensical one does nothing at all, rather than being guessed at.
+
+Pausing is one `updateMany` over active campaigns, so a sweep while the balance is still low
+pauses nothing more and writes no further log — no minute-by-minute repetition.
+
+Tested: 17 unit tests (233 server tests pass), lint unchanged, build clean. Fourteen checks
+against the real database with the balance injected: unreadable pauses nothing, healthy pauses
+nothing, low pauses with the right reason and a warn log, a second sweep is silent, topping up
+does not resume, switched off does nothing at a zero balance, and the real Twilio path locally
+(credentials deliberately blank) reports unreadable and pauses nothing. Settings verified in the
+browser: default 5, saved 12, persisted across a reload, unchecking disables the number.
+
+**Not exercised: the Twilio call itself.** There are no local credentials, so `client.balance
+.fetch()` has never run for real — same gap as P6's media fetch. Worth one look at the live
+site after deploy to confirm the balance reads and the number looks right.
 
 ### P14. AI replies ignore the sending window
 The sending window in Automation settings (`startHour` / `endHour`, default 9–18, in the settings
