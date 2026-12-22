@@ -493,9 +493,15 @@ export default function CampaignsPage() {
   }
 
   async function deleteCampaign(campaign) {
+    // Say what actually goes. The old wording ("this cannot be undone") was
+    // true but vague, and the enrollment history is the part people do not
+    // expect to lose.
     if (
       !window.confirm(
-        `Delete campaign "${campaign.name}"? This cannot be undone.`
+        `Delete campaign "${campaign.name}"?\n\n` +
+          "Its steps and the record of who was enrolled will be removed. " +
+          "Texts already sent are kept, so the inbox and your spend figures " +
+          "are unaffected.\n\nThis cannot be undone."
       )
     ) {
       return;
@@ -506,10 +512,13 @@ export default function CampaignsPage() {
       setError("");
       setSuccess("");
 
-      await apiFetch(`/campaigns/${campaign._id}`, { method: "DELETE" });
+      const result = await apiFetch(`/campaigns/${campaign._id}`, {
+        method: "DELETE",
+      });
 
       if (editingId === campaign._id) resetForm();
-      setSuccess("Campaign deleted");
+      // The server counts what it removed; report that rather than a guess.
+      setSuccess(result?.message || "Campaign deleted");
       await Promise.all([loadCampaigns(), loadStats()]);
     } catch (err) {
       setError(err.message || "Failed to delete campaign");

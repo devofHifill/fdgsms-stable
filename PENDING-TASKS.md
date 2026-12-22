@@ -21,7 +21,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
-| P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
+| P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | 🟨 | `feat/delete-finished-campaign` | |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
@@ -87,6 +87,45 @@ delivery test. It's paused and has 1 contact (the test number) who finished both
 
 **Plan:** delete it from the Campaigns page when its report is no longer needed. Its 2 texts
 ($0.0166) stay in message history.
+
+**Blocked, and then unblocked 2026-12-22 (branch `feat/delete-finished-campaign`).**
+
+Asked to delete the campaign, I found it **could not be done at all** — not a permissions
+problem, a missing feature:
+
+- `deleteCampaign` refused any campaign with *any* enrollment ("Pause it instead of deleting"),
+  and this one has 1 (the test number, which finished both steps);
+- **nothing in the application can delete an enrollment.** `enrollmentRoutes.js` has no DELETE,
+  and the controller has no delete function;
+- the one `Enrollment.deleteMany` in the codebase is in the Stop service, and it only touches
+  contacts that were *never sent step 1* (`status: "active"`, first step, `lastSentAt: null`).
+  A contact that finished both steps is not pending, so Stop skips it — and that path also
+  soft-deletes the contact, which is not wanted for a test number.
+
+So the campaign was permanently undeletable through the UI, and would have needed `mongosh` on
+the VPS. Rather than do database surgery, the rule itself was fixed.
+
+**The new rule:** refuse while contacts could still be texted — the campaign is switched on, or
+any enrollment is `active` or `paused` (paused counts: a paused campaign is resumable). With
+nothing live left, the campaign's enrollments are removed with it.
+
+**Messages are deliberately kept.** They are the record of what was sent and what it cost, and
+the Inbox and spend figures read them. Deleting a campaign removes the plan and who was in it,
+not the texts. The confirm dialog now says exactly that instead of a bare "cannot be undone",
+and the success message reports the real counts from the server. A `campaign_deleted` audit log
+is written (the `campaign` category had to be added to `SystemLog`, which otherwise would have
+dropped it silently — same trap as P9's `contact`).
+
+Tested: 12 unit tests (199 server tests pass), lint unchanged, build clean. Thirteen checks
+against the real database, including the exact live case — a contact who finished both steps:
+deleted, enrollment gone, **both texts still there**, audit log written, and refusals for a
+switched-on campaign, an active contact, and a paused one, each leaving everything untouched. In
+the browser a seeded campaign was deleted through the actual button: the dialog read as intended
+and the banner said "1 enrollment removed, 1 message kept". Test data removed; local back to 2
+campaigns, 3 contacts, 25 messages.
+
+**P5 itself is still open.** This only makes it possible. The live campaign
+(`6b095806304a26d941db3168`) can be deleted from the Campaigns page once this is deployed.
 
 ### P6. Show links and images in the inbox
 Two separate problems behind one symptom — a text that was a link or a picture looks blank or dead

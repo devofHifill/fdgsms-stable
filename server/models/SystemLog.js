@@ -19,6 +19,7 @@ const systemLogSchema = new mongoose.Schema(
         "auth",
         "api",
         "contact",
+        "campaign",
         "system",
       ],
       default: "system",

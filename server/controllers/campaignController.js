@@ -16,12 +16,17 @@ import mongoose from "mongoose";
 import Campaign from "../models/Campaign.js";
 import Enrollment from "../models/Enrollment.js";
 import SMSMessage from "../models/SMSMessage.js";
+import {
+  assessCampaignDeletion,
+  describeDeletion,
+  LIVE_ENROLLMENT_STATUSES,
+} from "../utils/campaignDeletion.js";
+import { createSystemLog } from "../services/systemLogService.js";
 import { NO_REPORT_AFTER_MS } from "../services/campaignDeliveryService.js";
 import AutomationSettings from "../models/AutomationSettings.js";
 import { dayStart, countStep1Today, step1Room } from "../services/dailyLimitService.js";
 import { parseSchedule, parseStepStart, acceptsNewContacts } from "../utils/campaignSchedule.js";
 import { stopCampaign, findPendingContacts } from "../services/campaignStopService.js";
-import { createSystemLog } from "../services/systemLogService.js";
 import { decideFinishingChange } from "../services/campaignFinishing.js";
 import {
   parseGap,
@@ -309,19 +314,57 @@ export async function deleteCampaign(req, res) {
       return res.status(400).json({ message: "Invalid campaign id" });
     }
 
-    const enrollmentCount = await Enrollment.countDocuments({ campaignId: id });
-    if (enrollmentCount > 0) {
-      return res.status(409).json({
-        message: `Campaign has ${enrollmentCount} enrollment(s). Pause it instead of deleting.`,
-      });
+    const campaign = await Campaign.findById(id).lean();
+
+    const liveEnrollments = campaign
+      ? await Enrollment.countDocuments({
+          campaignId: id,
+          status: { $in: LIVE_ENROLLMENT_STATUSES },
+        })
+      : 0;
+
+    const verdict = assessCampaignDeletion({
+      exists: Boolean(campaign),
+      isActive: Boolean(campaign?.isActive),
+      liveEnrollments,
+    });
+
+    if (!verdict.ok) {
+      return res.status(verdict.status).json({ message: verdict.message });
     }
 
-    const campaign = await Campaign.findByIdAndDelete(id);
-    if (!campaign) {
-      return res.status(404).json({ message: "Campaign not found" });
-    }
+    // Nothing live is left, so the campaign's history goes with it. Messages
+    // are kept on purpose — see utils/campaignDeletion.js.
+    const messagesKept = await SMSMessage.countDocuments({ campaignId: id });
+    const removed = await Enrollment.deleteMany({ campaignId: id });
+    const enrollmentsRemoved = removed.deletedCount ?? 0;
 
-    res.json({ message: "Campaign deleted", id });
+    await Campaign.deleteOne({ _id: id });
+
+    await createSystemLog({
+      level: "warn",
+      category: "campaign",
+      event: "campaign_deleted",
+      message: `Deleted campaign "${campaign.name}"`,
+      campaignId: id,
+      metadata: {
+        name: campaign.name,
+        state: campaign.state || "",
+        isActive: Boolean(campaign.isActive),
+        enrollmentsRemoved,
+        messagesKept,
+      },
+    });
+
+    res.json({
+      message: describeDeletion({
+        enrollments: enrollmentsRemoved,
+        messages: messagesKept,
+      }),
+      id,
+      enrollmentsRemoved,
+      messagesKept,
+    });
   } catch (error) {
     res.status(500).json({ message: "Failed to delete campaign" });
   }
