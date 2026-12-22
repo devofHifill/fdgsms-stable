@@ -20,8 +20,8 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P1 | Break down "Other" Twilio spend | Live check 2026-12-22 showed the first version fell back; rebuilt | ✅ | `feat/spend-breakdown` | #110, #113 |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Retire staging | Decided 2026-12-22: branch already gone, server a month stale | 🟨 | `docs/retire-staging` | #109 |
-| P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | 🟨 | `fix/close-api-bypass-port` | #108 |
-| P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | 🟨 | `feat/delete-finished-campaign` | #106 |
+| P4 | Close the API port that bypasses Traefik | Deployed 2026-12-22; both ports verified closed from outside | ✅ | `fix/close-api-bypass-port` | #108, #111 |
+| P5 | Delete the live test campaign | Unblocked 2026-12-22: verified deletable, waiting on one click | 🟨 | `feat/delete-finished-campaign` | #106 |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ✅ | `feat/contacts-not-enrolled` | #105 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 18 / 23 done
+**Progress:** 19 / 23 done
 
 ## Details
 
@@ -191,7 +191,7 @@ limits can be dodged (the overall login cap still holds).
 **Plan:** remove the published port or bind it to `127.0.0.1:5000:4000`, after checking
 nothing outside the server uses port 5000. Then redeploy live and check the site and webhooks.
 
-**Changed 2026-12-22 (branch `fix/close-api-bypass-port`); still needs the redeploy.**
+**Changed 2026-12-22 (branch `fix/close-api-bypass-port`), and deployed the same day.**
 
 `5000:4000` became `127.0.0.1:5000:4000`, the same form `mongodb` already uses.
 
@@ -212,10 +212,12 @@ Verified locally with `docker compose config`: `server` now resolves to `host_ip
 matching `mongodb`. The file still parses (`docker compose config -q`, exit 0) and CRLF endings
 are intact.
 
-**What I could not check, and the user must, before redeploying:** whether anything outside the
-box calls `:5000` today — realistically an n8n workflow pointed at the IP:port rather than at
-`http://fdgsms-server:4000`. Commands for that, and the after-deploy checks, are in
-`DEPLOY-NOTES.md`.
+**Answered at deploy time: nothing outside the box was using either port.** Before restarting,
+`ss -tn state established` showed **no** connections on `:5000` or `:5175`, so no n8n workflow or
+other caller was pointed at the IP:port. After the deploy, both ports **refuse from off the box**
+while `https://fdgsms.filldesigngroup.cloud` and its `/api/health` still answer 200 — Traefik's
+route over `n8n_default` is untouched, exactly as predicted. All three services bind to
+`127.0.0.1` on the running host.
 
 **The client port, left alone at the time, was closed afterwards** on branch
 `fix/close-client-bypass-port` (#111). `client` was `5175:3000` on every interface — the same pattern,
@@ -700,9 +702,12 @@ does not resume, switched off does nothing at a zero balance, and the real Twili
 (credentials deliberately blank) reports unreadable and pauses nothing. Settings verified in the
 browser: default 5, saved 12, persisted across a reload, unchecking disables the number.
 
-**Not exercised: the Twilio call itself.** There are no local credentials, so `client.balance
-.fetch()` has never run for real — same gap as P6's media fetch. Worth one look at the live
-site after deploy to confirm the balance reads and the number looks right.
+**Confirmed on live 2026-12-22.** `client.balance.fetch()` ran against the real account and
+returned **6.8585 USD**, so the guard reads a real figure rather than erroring. It did not pause
+anything, which is correct: 6.86 is above the default floor of 5. Worth knowing that leaves only
+**$1.86 of headroom, about 220 texts**, and 9 campaigns are active — so the next thing to happen
+here is a top-up or a deliberate change to the threshold, not a code change. P6's media fetch is
+still the one unexercised Twilio call.
 
 ### P14. AI replies ignore the sending window
 The sending window in Automation settings (`startHour` / `endHour`, default 9–18, in the settings
