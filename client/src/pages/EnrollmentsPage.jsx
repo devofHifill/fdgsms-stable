@@ -1,10 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../services/api";
 import AppLayout from "../components/AppLayout";
 import { useTimeZone } from "../context/TimezoneContext";
 import { formatDateTime, formatDateTimeWithZone } from "../utils/timezones";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 250, 500];
+
+// Mirrors the enum on the Enrollment model. "all" is the absence of a filter,
+// not a status, and the API treats it that way.
+const STATUS_OPTIONS = [
+  { value: "all", label: "All statuses" },
+  { value: "active", label: "Active" },
+  { value: "paused", label: "Paused" },
+  { value: "completed", label: "Completed" },
+  { value: "replied", label: "Replied" },
+  { value: "stopped", label: "Stopped" },
+  { value: "failed", label: "Failed" },
+];
+
+// Long enough that a typed name is one request rather than one per keystroke,
+// short enough to feel immediate.
+const SEARCH_DEBOUNCE_MS = 400;
 
 function getStepSummary(enrollment) {
   const currentStep = enrollment?.currentStep ?? "-";
@@ -36,59 +52,99 @@ export default function EnrollmentsPage() {
   const [error, setError] = useState("");
   const [selectedEnrollment, setSelectedEnrollment] = useState(null);
 
-  async function loadEnrollments(
-    nextPage = pagination.page,
-    nextLimit = pagination.limit
-  ) {
+  // P7: filter and search. `searchInput` is what is being typed; `appliedSearch`
+  // is what has actually been sent, so the request is debounced without the box
+  // lagging behind the keyboard.
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [searchTruncated, setSearchTruncated] = useState(false);
+  const [searchCap, setSearchCap] = useState(0);
+
+  // Typing sends several requests; they can come back out of order, and the
+  // last one to arrive is not always the one for what is now in the box.
+  const requestRef = useRef(0);
+
+  async function loadEnrollments(overrides = {}) {
+    const nextPage = overrides.page ?? pagination.page ?? 1;
+    const nextLimit = Math.min(overrides.limit ?? pagination.limit ?? 25, 500);
+    const nextStatus = overrides.status ?? statusFilter;
+    const nextSearch = overrides.search ?? appliedSearch;
+
+    const requestId = (requestRef.current += 1);
+
     try {
       setLoading(true);
       setError("");
 
       const params = new URLSearchParams({
         page: String(nextPage),
-        limit: String(Math.min(nextLimit || 25, 500)),
+        limit: String(nextLimit),
       });
+      if (nextStatus && nextStatus !== "all") params.set("status", nextStatus);
+      if (nextSearch) params.set("search", nextSearch);
 
       const data = await apiFetch(`/enrollments?${params.toString()}`);
+
+      // A newer request has gone out since; its answer is the current one.
+      if (requestId !== requestRef.current) return;
+
       const items = data.items || [];
 
       setEnrollments(items);
       setPagination(data.pagination || {});
       setStats(data.stats || {});
+      setSearchTruncated(Boolean(data.filters?.searchTruncated));
+      setSearchCap(Number(data.filters?.searchCap) || 0);
       setSelectedEnrollment((prev) => {
         if (!items.length) return null;
         if (!prev) return items[0];
         return items.find((item) => item._id === prev._id) || items[0];
       });
     } catch (err) {
+      if (requestId !== requestRef.current) return;
       setError(err.message || "Failed to load enrollments");
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
   }
 
+  // Hold the keystrokes, then apply.
   useEffect(() => {
-    loadEnrollments(1, pagination.limit);
+    const timer = setTimeout(
+      () => setAppliedSearch(searchInput.trim()),
+      SEARCH_DEBOUNCE_MS
+    );
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // Covers the first load too: both values start at their defaults, so this
+  // runs once on mount and again whenever a filter changes. Either way the
+  // results go back to page 1, since page 4 of the old filter means nothing.
+  useEffect(() => {
+    loadEnrollments({ page: 1, status: statusFilter, search: appliedSearch });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [statusFilter, appliedSearch]);
 
   function handleLimitChange(e) {
     const nextLimit = Math.min(Number(e.target.value) || 25, 500);
     setPagination((prev) => ({ ...prev, page: 1, limit: nextLimit }));
-    loadEnrollments(1, nextLimit);
+    loadEnrollments({ page: 1, limit: nextLimit });
   }
 
   function handlePrevPage() {
     if (pagination.hasPrevPage) {
-      loadEnrollments(pagination.page - 1, pagination.limit);
+      loadEnrollments({ page: pagination.page - 1 });
     }
   }
 
   function handleNextPage() {
     if (pagination.hasNextPage) {
-      loadEnrollments(pagination.page + 1, pagination.limit);
+      loadEnrollments({ page: pagination.page + 1 });
     }
   }
+
+  const hasFilters = statusFilter !== "all" || Boolean(appliedSearch);
 
   return (
     <AppLayout>
@@ -100,7 +156,43 @@ export default function EnrollmentsPage() {
           </div>
 
           <div className="enrollments-header-actions">
+            {/* Not disabled while loading: a debounced search reloads on every
+                pause, and a box that goes dead mid-word is unusable. */}
+            <div className="enrollments-search">
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search name, phone or email"
+                aria-label="Search enrollments by contact name, phone or email"
+              />
+              {searchInput ? (
+                <button
+                  type="button"
+                  className="enrollments-search-clear"
+                  onClick={() => setSearchInput("")}
+                  aria-label="Clear search"
+                >
+                  &times;
+                </button>
+              ) : null}
+            </div>
+
             <select
+              aria-label="Filter enrollments by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              disabled={loading}
+            >
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Rows per page"
               value={pagination.limit}
               onChange={handleLimitChange}
               disabled={loading}
@@ -112,10 +204,7 @@ export default function EnrollmentsPage() {
               ))}
             </select>
 
-            <button
-              onClick={() => loadEnrollments(pagination.page, pagination.limit)}
-              disabled={loading}
-            >
+            <button onClick={() => loadEnrollments()} disabled={loading}>
               {loading ? "Refreshing..." : "Refresh"}
             </button>
           </div>
@@ -161,6 +250,14 @@ export default function EnrollmentsPage() {
         </div>
 
         {error ? <p className="status-error">{error}</p> : null}
+
+        {searchTruncated ? (
+          <p className="status-warn">
+            That search matches more than {searchCap.toLocaleString()} contacts,
+            so this is only part of the answer. Type more of the name, phone or
+            email to narrow it.
+          </p>
+        ) : null}
 
         <div className="enrollments-layout">
           <div className="enrollments-list-card">
@@ -233,6 +330,14 @@ export default function EnrollmentsPage() {
                 </button>
               </div>
               </>
+            ) : hasFilters ? (
+              <p>
+                No enrollments match {appliedSearch ? `"${appliedSearch}"` : "this filter"}
+                {appliedSearch && statusFilter !== "all"
+                  ? ` with status "${statusFilter}"`
+                  : ""}
+                .
+              </p>
             ) : (
               <p>No enrollments found.</p>
             )}
