@@ -23,6 +23,8 @@ import {
   readContactFileColumns,
 } from "../utils/parseContactFile.js";
 import { getPhoneValidationResult } from "../utils/phone.js";
+import { normalizeImportedName } from "../utils/contactNames.js";
+import AutomationSettings from "../models/AutomationSettings.js";
 import { createSystemLog } from "../services/systemLogService.js";
 
 // phone → "Previously undelivered (30006)" for every number on the list.
@@ -36,9 +38,13 @@ async function loadDoNotTextReasons() {
   );
 }
 
-function buildFullName(firstName, lastName, fullName) {
-  if (fullName?.trim()) return fullName.trim();
-  return `${firstName || ""} ${lastName || ""}`.trim();
+// P10 is behind a setting: see trimImportedFirstName on AutomationSettings.
+// Missing settings means the default, which is on.
+async function readNameOptions() {
+  const settings = await AutomationSettings.findOne({ key: "default" })
+    .select("trimImportedFirstName")
+    .lean();
+  return { trimFirstName: settings?.trimImportedFirstName !== false };
 }
 
 // The mapping arrives as a JSON string inside the multipart form.
@@ -88,6 +94,7 @@ export async function uploadPreview(req, res) {
 
     const mapping = parseMappingField(req.body?.mapping);
     const parsedRows = parseContactFile(req.file.path, mapping);
+    const nameOptions = await readNameOptions();
 
     const existingPhones = new Set(
       (
@@ -109,16 +116,14 @@ export async function uploadPreview(req, res) {
       const raw = parsedRows[i];
       const phoneCheck = getPhoneValidationResult(raw.phone);
       const normalizedPhone = phoneCheck.normalizedPhone;
-      const fullName = buildFullName(
-        raw.firstName,
-        raw.lastName,
-        raw.fullName
-      );
+      // P10: only the first word goes in firstName, which is what the texts
+      // greet people by. The rest stays on fullName.
+      const { firstName, lastName, fullName } = normalizeImportedName(raw, nameOptions);
 
       const rowData = {
         rowNumber: i + 2,
-        firstName: raw.firstName || "",
-        lastName: raw.lastName || "",
+        firstName,
+        lastName,
         fullName,
         email: String(raw.email || "").trim().toLowerCase(),
         domainName: String(raw.domainName || "").trim().toLowerCase(),
@@ -287,14 +292,16 @@ export async function importContacts(req, res) {
 
     const doNotText = await loadDoNotTextReasons();
 
+    const nameOptions = await readNameOptions();
+
     const seenInImport = new Set();
     const docs = [];
     const failedRows = [];
 
     for (const row of validRows) {
-      const firstName = row.firstName || "";
-      const lastName = row.lastName || "";
-      const fullName = buildFullName(firstName, lastName, row.fullName);
+      // Applied again here, not only in the preview: these rows come back
+      // from the client, so the preview's version of them is not guaranteed.
+      const { firstName, lastName, fullName } = normalizeImportedName(row, nameOptions);
       const email = String(row.email || "").trim().toLowerCase();
       const domainName = String(row.domainName || "").trim().toLowerCase();
       const phone = String(row.phone || "").trim();

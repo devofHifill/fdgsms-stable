@@ -1301,3 +1301,38 @@ a.list-row + a.list-row { margin-top: var(--s2); }
 .spend-lines dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .spend-note { font-size: 12px; margin: var(--s4) 0 0; }
 @media (max-width: 900px) { .spend-grid { grid-template-columns: 1fr; } }
+
+/* P9: editing the name a contact is greeted by in texts.
+   The button rules here are scoped with .chat-panel because `.chat-panel
+   button` is (0,1,1) and beats a plain single-class rule — the same thing
+   that made the chat toggle and the back button invisible in P19 and P22. */
+.detail-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+}
+.chat-panel .detail-head .link-btn {
+  background: none; border: none; padding: 0;
+  color: var(--primary); font-size: 13px; text-decoration: underline;
+  text-underline-offset: 2px; cursor: pointer; width: auto;
+}
+.chat-panel .detail-head .link-btn:hover { background: none; opacity: 0.85; }
+
+.name-editor {
+  display: flex; flex-direction: column; gap: 10px;
+  margin: 10px 0 14px; padding: 12px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: rgba(0, 0, 0, 0.12);
+}
+.name-editor label {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 12px; text-transform: none; letter-spacing: 0;
+}
+.name-editor input { width: 100%; min-width: 0; }
+.name-editor-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.chat-panel .name-editor-actions .secondary-btn {
+  background: transparent; border: 1px solid var(--border-2);
+}
+.field-note {
+  font-size: 12px; color: var(--muted);
+  text-transform: none; letter-spacing: 0; margin: 0;
+}

@@ -34,6 +34,15 @@ const automationSettingsSchema = new mongoose.Schema(
       default: DEFAULT_TIMEZONE,
       trim: true,
     },
+    // P10: when on, an import keeps only the first word of the first-name
+    // column, because that is the name texts greet people by. The whole of
+    // the field is still kept on fullName either way. Defaults on: it is the
+    // behaviour the fix was asked for, and this switch is the way out of it.
+    trimImportedFirstName: {
+      type: Boolean,
+      default: true,
+    },
+
     // No longer used (campaign plan C2, Q17) — replaced by each campaign's gap.
     // Kept so old documents still validate.
     maxMessagesPerRun: {

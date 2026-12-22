@@ -49,6 +49,7 @@ export async function updateAutomationSettings(req, res) {
       doNotTextList,
       minCampaignGap,
       platformDailySmsLimit,
+      trimImportedFirstName,
     } = req.body;
 
     let item = await AutomationSettings.findOne({ key: "default" });
@@ -59,6 +60,10 @@ export async function updateAutomationSettings(req, res) {
 
     if (enabled !== undefined) {
       item.enabled = Boolean(enabled);
+    }
+
+    if (trimImportedFirstName !== undefined) {
+      item.trimImportedFirstName = Boolean(trimImportedFirstName);
     }
 
     if (sendingWindow) {
