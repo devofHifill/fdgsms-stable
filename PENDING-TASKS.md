@@ -24,7 +24,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
-| P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | 🟨 | `feat/contacts-not-enrolled` | |
+| P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ✅ | `feat/contacts-not-enrolled` | #105 |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ✅ | `fix/contact-first-names` | #102 |
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ✅ | `fix/contact-first-names` | #102 |
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ✅ | `fix/inbox-date-filter` | #103 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 15 / 23 done
+**Progress:** 16 / 23 done
 
 ## Details
 
