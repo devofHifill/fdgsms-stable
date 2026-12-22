@@ -22,7 +22,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
-| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | 🟨 | `fix/inbox-links` | Links done; MMS needs a decision |
+| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | 🟨 | `fix/inbox-links` | Both halves built; UI check pending |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ⬜ | | |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
@@ -141,8 +141,47 @@ link), balanced brackets (`.../Foo_(bar))`), two links in one message, and that 
 four cases rendered 3 anchors with the right `href`s, left `javascript:alert(1)` as plain text, and
 produced no tags in `innerHTML`. The test message was deleted afterwards.
 
-**Still to decide before the picture side can start** (unchanged from the plan above): proxy
-Twilio's media per request, or download it into `uploads/` at webhook time.
+**Picture side done 2026-12-22, by proxying** (your call: no disk, no deploy change, and because
+the bubble points at our own route either way, it can be swapped for stored copies later without
+touching the inbox).
+
+**The ticket had the cause wrong.** It says an MMS "arrives with an empty Body and renders as an
+empty bubble". In fact `handleInboundSMS` began `if (!From || !Body)` and returned early, so a
+picture sent with no caption was logged as "missing required fields" and **never stored at all**.
+It was not a rendering problem; the text was being thrown away. `body` was also `required: true`
+on the model, so it could not have been saved even past that guard.
+
+- `utils/inboundMedia.js` — reads `NumMedia` / `MediaUrl{n}` / `MediaContentType{n}`, capped at
+  Twilio's limit of 10 so a webhook claiming `NumMedia=100000` cannot make us build a huge array.
+- `models/SMSMessage.js` — a `media` array, and `body` is now required only when there is no
+  media, so an outbound text still cannot be saved without one.
+- `controllers/messageMediaController.js` + `GET /api/messages/:id/media/:index` (signed in only)
+  — fetches the file from Twilio with the account credentials and passes it through. Nothing is
+  written to disk.
+- The conversation list would have shown a blank preview line for a caption-less picture, so it
+  now reads `[photo]` / `[2 photos]` / `[attachment]`.
+- `components/MessageMedia.jsx` — the route needs our bearer token, so an `<img src>` would get a
+  401. It fetches the bytes and makes an object URL, revoking it on unmount.
+
+**Two things worth keeping:**
+- **The URL is checked against Twilio's hostname twice** — when stored and again before every
+  fetch. Without that second check the route would fetch any URL that reached the database,
+  including `169.254.169.254` and anything else inside our network. A record is not a reason to
+  trust it.
+- **Only JPEG, PNG, GIF and WEBP render inline.** Anything else is served as
+  `application/octet-stream` with `Content-Disposition: attachment` and `nosniff`, so a contact
+  cannot get an SVG or an HTML file rendered inside our page.
+
+Tested: 15 unit tests (110 server tests pass), plus a run against the real database covering 20
+checks — a caption-less picture is now stored, its preview line reads `[photo]`, a plain text
+still arrives, an empty text with no picture is still dropped, the proxy sends Basic auth and the
+right headers and streams the bytes, a bad id / missing index / negative index are refused, a
+non-Twilio URL planted in the record is refused without any fetch happening, and an SVG is forced
+to download. All test data was deleted afterwards.
+
+**Not verified locally:** the real Twilio fetch, since there are no credentials here and no real
+MMS to receive — the proxy was exercised with a stubbed response. Worth one check on the live
+site with an actual picture text.
 
 
 ### P7. Finding things on the Enrollments page — status filter and search

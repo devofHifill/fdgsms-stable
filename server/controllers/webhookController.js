@@ -19,6 +19,7 @@ import SMSMessage from "../models/SMSMessage.js";
 import Conversation from "../models/Conversation.js";
 import Enrollment from "../models/Enrollment.js";
 import { normalizePhone, isValidNormalizedPhone } from "../utils/phone.js";
+import { parseInboundMedia, mediaPreviewText } from "../utils/inboundMedia.js";
 import {
   classifyInboundKeyword,
   applyOptOut,
@@ -56,7 +57,12 @@ export async function handleInboundSMS(req, res) {
   try {
     const { From, To, Body, MessageSid } = req.body;
 
-    if (!From || !Body) {
+    // P6: a picture sent with no caption arrives with an empty Body. Before
+    // this, such a text was dropped here and never reached the inbox at all.
+    const media = parseInboundMedia(req.body);
+    const text = Body || "";
+
+    if (!From || (!text && !media.length)) {
       await createSystemLog({
         level: "warn",
         category: "webhook",
@@ -107,7 +113,8 @@ export async function handleInboundSMS(req, res) {
           from: From,
           normalizedFrom,
           to: To,
-          body: Body,
+          body: text,
+          mediaCount: media.length,
           messageSid: MessageSid || "",
         },
       });
@@ -122,7 +129,8 @@ export async function handleInboundSMS(req, res) {
         phone: contact.phone,
         normalizedPhone: contact.normalizedPhone,
         direction: "inbound",
-        body: Body,
+        body: text,
+        media,
         provider: "twilio",
         providerMessageSid: MessageSid || "",
         status: "received",
@@ -152,7 +160,7 @@ export async function handleInboundSMS(req, res) {
           contactId: contact._id,
           phone: contact.phone,
           normalizedPhone: contact.normalizedPhone,
-          lastMessage: inboundMessage.body,
+          lastMessage: inboundMessage.body || mediaPreviewText(media),
           lastDirection: "inbound",
           lastMessageAt: inboundMessage.createdAt,
           status: "replied",
@@ -168,7 +176,7 @@ export async function handleInboundSMS(req, res) {
     // 🛑 Compliance keywords take precedence over normal reply handling.
     // The app sends no confirmation reply — carrier-level Advanced Opt-Out
     // handles the legally required STOP/START responses.
-    const keyword = classifyInboundKeyword(Body);
+    const keyword = classifyInboundKeyword(text);
 
     if (keyword === "stop") {
       const { stoppedEnrollments } = await applyOptOut(contact);

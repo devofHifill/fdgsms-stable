@@ -27,8 +27,28 @@ const smsMessageSchema = new mongoose.Schema(
     },
     body: {
       type: String,
-      required: true,
+      // P6: an MMS with a picture and no caption arrives with an empty body.
+      // Required stays in force for everything else, so an outbound text
+      // still cannot be saved without one.
+      required() {
+        return !(this.media && this.media.length);
+      },
+      default: "",
       trim: true,
+    },
+
+    // P6: pictures on an inbound MMS. The file itself stays at Twilio; this
+    // is the URL to fetch it from, served back through
+    // /api/messages/:id/media/:index.
+    media: {
+      type: [
+        {
+          _id: false,
+          url: { type: String, required: true, trim: true },
+          contentType: { type: String, default: "", trim: true },
+        },
+      ],
+      default: [],
     },
     provider: {
       type: String,
