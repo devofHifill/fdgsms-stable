@@ -279,7 +279,7 @@ of the whole set (`ChatWindow` → `MessageList` → `MessageBubble`, and `ChatL
 app actually serves builds its bubbles inline in `InboxPage.jsx`, so fixing the named files would
 have changed nothing on screen. Deleting that set is worth a ticket of its own; not raised yet.
 
-**Deleted 2026-12-22 on `chore/remove-dead-components`.** Ten files, 295 lines: the eight named
+**Deleted 2026-12-22 on `chore/remove-dead-components` (#112).** Ten files, 295 lines: the eight named
 here plus `data/chats.js` (mock chat data nothing imports) and `pages/HomePage.jsx` (a page
 `App.jsx` neither imports nor routes — `path="/"` goes to `DashboardPage`). Found by walking the
 import graph from `main.jsx` and every test file, not by reading the list above: the first run
