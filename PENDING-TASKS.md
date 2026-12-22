@@ -22,16 +22,16 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
-| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ⬜ | | |
-| P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | 🟨 | `fix/enrollments-filter-search` | |
+| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
+| P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ⬜ | | |
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
-| P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | 🟨 | `fix/campaign-finishing` | |
+| P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ✅ | `fix/campaign-finishing` | #99 |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
-| P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | 🟨 | `fix/report-delivered-per-step` | |
+| P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ✅ | `fix/report-delivered-per-step` | #100 |
 | P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ✅ | `fix/dashboard-counts` | #90 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 7 / 23 done
+**Progress:** 11 / 23 done
 
 ## Details
 
@@ -108,6 +108,88 @@ proxies them per request (nothing stored on our side, breaks if Twilio deletes t
 webhook downloads each file into `uploads/` (works forever, uses disk, needs a size cap). Proxying
 is less work; downloading is safer for the record. Also worth knowing: sending pictures costs more
 per message than plain texts, if outbound MMS is ever wanted too.
+
+**Half done 2026-12-22 (branch `fix/inbox-links`): links are clickable. The picture side is not
+started — it is waiting on the decision below.**
+
+The two files this ticket named are dead code. Nothing imports `ChatWindow.jsx`, and it is the root
+of the whole set (`ChatWindow` → `MessageList` → `MessageBubble`, and `ChatList` → `ChatItem`);
+`ChatHeader.jsx`, `MessageInput.jsx` and `Sidebar.jsx` look like the same leftover. The inbox the
+app actually serves builds its bubbles inline in `InboxPage.jsx`, so fixing the named files would
+have changed nothing on screen. Deleting that set is worth a ticket of its own; not raised yet.
+
+What was done instead:
+- `client/src/utils/linkify.js` — splits message text into text and link parts. Only `http://`,
+  `https://` and `www.` are matched, on purpose: matching bare domains turns "Thanks.Call me" into
+  a link, and matching any scheme would let a contact send `javascript:` or `data:` and have it
+  rendered as something clickable.
+- `client/src/components/Linkified.jsx` — renders those parts as React children, so the text is
+  still text. There is no `innerHTML` anywhere in this path; a contact cannot text us markup.
+  Links get `target="_blank"` and `rel="noopener noreferrer"`.
+- `App.css` — the global rule is `a { color: inherit; text-decoration: none }`, so without a rule
+  of its own a link in a bubble looked exactly like the text around it. Colour stays inherited
+  because inbound and outbound bubbles have different backgrounds; the underline reads on both.
+
+**The preview line in the conversation list was deliberately left alone.** That line sits inside a
+row whose whole job is to open the conversation, so a link there would swallow the click that
+selects the chat. The ticket asked for it; the bubble is where a link is actually usable.
+
+Tested: 16 unit tests via `npm --prefix client test`, using Node's own test runner — no new
+dependency. They cover trailing punctuation (`https://example.com.` keeps the full stop out of the
+link), balanced brackets (`.../Foo_(bar))`), two links in one message, and that `javascript:`,
+`data:`, `file:` and `vbscript:` are never linked. Checked on screen too: a message containing all
+four cases rendered 3 anchors with the right `href`s, left `javascript:alert(1)` as plain text, and
+produced no tags in `innerHTML`. The test message was deleted afterwards.
+
+**Picture side done 2026-12-22, by proxying** (your call: no disk, no deploy change, and because
+the bubble points at our own route either way, it can be swapped for stored copies later without
+touching the inbox).
+
+**The ticket had the cause wrong.** It says an MMS "arrives with an empty Body and renders as an
+empty bubble". In fact `handleInboundSMS` began `if (!From || !Body)` and returned early, so a
+picture sent with no caption was logged as "missing required fields" and **never stored at all**.
+It was not a rendering problem; the text was being thrown away. `body` was also `required: true`
+on the model, so it could not have been saved even past that guard.
+
+- `utils/inboundMedia.js` — reads `NumMedia` / `MediaUrl{n}` / `MediaContentType{n}`, capped at
+  Twilio's limit of 10 so a webhook claiming `NumMedia=100000` cannot make us build a huge array.
+- `models/SMSMessage.js` — a `media` array, and `body` is now required only when there is no
+  media, so an outbound text still cannot be saved without one.
+- `controllers/messageMediaController.js` + `GET /api/messages/:id/media/:index` (signed in only)
+  — fetches the file from Twilio with the account credentials and passes it through. Nothing is
+  written to disk.
+- The conversation list would have shown a blank preview line for a caption-less picture, so it
+  now reads `[photo]` / `[2 photos]` / `[attachment]`.
+- `components/MessageMedia.jsx` — the route needs our bearer token, so an `<img src>` would get a
+  401. It fetches the bytes and makes an object URL, revoking it on unmount.
+
+**Two things worth keeping:**
+- **The URL is checked against Twilio's hostname twice** — when stored and again before every
+  fetch. Without that second check the route would fetch any URL that reached the database,
+  including `169.254.169.254` and anything else inside our network. A record is not a reason to
+  trust it.
+- **Only JPEG, PNG, GIF and WEBP render inline.** Anything else is served as
+  `application/octet-stream` with `Content-Disposition: attachment` and `nosniff`, so a contact
+  cannot get an SVG or an HTML file rendered inside our page.
+
+Tested: 15 unit tests (110 server tests pass), plus a run against the real database covering 20
+checks — a caption-less picture is now stored, its preview line reads `[photo]`, a plain text
+still arrives, an empty text with no picture is still dropped, the proxy sends Basic auth and the
+right headers and streams the bytes, a bad id / missing index / negative index are refused, a
+non-Twilio URL planted in the record is refused without any fetch happening, and an SVG is forced
+to download. All test data was deleted afterwards.
+
+Checked in the browser too, and it caught what the server-side tests could not: the component
+asked for `/api/api/messages/...`. `VITE_API_URL` already ends in `/api`, and every other call
+omits it. Fixed; the request now reaches the route and comes back 503 "Twilio is not configured",
+which is right for this machine — the credentials here are blank on purpose.
+
+**Not verified locally:** the picture actually rendering, since that needs real Twilio credentials
+and a real MMS, neither of which exists here. Everything either side of it is covered — the server
+streams the right bytes and headers, and the client reaches the route and handles failure — so
+what is untested is the Twilio fetch itself. Worth one check on the live site with an actual
+picture text.
+
 
 ### P7. Finding things on the Enrollments page — status filter and search
 Enrollments can be `active`, `paused`, `completed`, `stopped`, `replied` or `failed`, and the page
