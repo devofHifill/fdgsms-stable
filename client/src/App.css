@@ -1360,3 +1360,8 @@ a.list-row + a.list-row { margin-top: var(--s2); }
   overflow: hidden; text-overflow: ellipsis;
   font-size: 11px; color: var(--muted);
 }
+
+/* P13: a sub-heading inside a settings block. */
+.settings-subhead {
+  display: block; margin-top: 18px; font-weight: 600; font-size: 13px;
+}

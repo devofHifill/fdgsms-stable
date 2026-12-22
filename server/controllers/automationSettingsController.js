@@ -46,6 +46,7 @@ export async function updateAutomationSettings(req, res) {
       maxMessagesPerRun,
       allowedLineTypes,
       autoPause,
+      lowBalance,
       doNotTextList,
       minCampaignGap,
       platformDailySmsLimit,
@@ -115,6 +116,24 @@ export async function updateAutomationSettings(req, res) {
     }
 
     // Campaign plan C1: auto-pause after N undelivered in a row (Q7b).
+    if (lowBalance !== undefined) {
+      const limit = Number(lowBalance?.threshold);
+      if (
+        lowBalance?.threshold !== undefined &&
+        (!Number.isFinite(limit) || limit < 0 || limit > 100000)
+      ) {
+        return res
+          .status(400)
+          .json({ message: "Low-balance limit must be between 0 and 100000" });
+      }
+      if (lowBalance?.enabled !== undefined) {
+        item.set("lowBalance.enabled", Boolean(lowBalance.enabled));
+      }
+      if (lowBalance?.threshold !== undefined) {
+        item.set("lowBalance.threshold", limit);
+      }
+    }
+
     if (autoPause !== undefined) {
       const after = Number(autoPause?.afterUndeliveredInARow);
       if (autoPause?.afterUndeliveredInARow !== undefined && (!Number.isInteger(after) || after < 1 || after > 1000)) {

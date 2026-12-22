@@ -32,6 +32,7 @@ export default function SettingsPage() {
     minCampaignGap: { value: 5, unit: "seconds" },
     platformDailySmsLimit: 2000,
     autoPause: { enabled: true, afterUndeliveredInARow: 10 },
+    lowBalance: { enabled: true, threshold: 5 },
     doNotTextList: { manual: "warn", ai: "warn" },
   });
 
@@ -82,6 +83,10 @@ export default function SettingsPage() {
         allowedLineTypes: Array.isArray(data.allowedLineTypes)
           ? data.allowedLineTypes
           : ["mobile"],
+        lowBalance: {
+          enabled: data.lowBalance?.enabled !== false,
+          threshold: Number(data.lowBalance?.threshold ?? 5),
+        },
         autoPause: {
           enabled: data.autoPause?.enabled !== false,
           afterUndeliveredInARow: Number(data.autoPause?.afterUndeliveredInARow ?? 10),
@@ -138,6 +143,10 @@ export default function SettingsPage() {
         platformDailySmsLimit:
           String(form.platformDailySmsLimit).trim() === "" ? null : Number(form.platformDailySmsLimit),
         allowedLineTypes: form.allowedLineTypes,
+        lowBalance: {
+          enabled: form.lowBalance.enabled,
+          threshold: Number(form.lowBalance.threshold),
+        },
         autoPause: {
           enabled: form.autoPause.enabled,
           afterUndeliveredInARow: Number(form.autoPause.afterUndeliveredInARow),
@@ -546,6 +555,48 @@ export default function SettingsPage() {
                 <small className="muted">
                   Every error code counts; a delivered text resets the count. A paused
                   campaign restarts only when you press Resume on it.
+                </small>
+
+                <span className="settings-subhead">Twilio balance</span>
+                <p className="muted">
+                  When the money runs out every text fails, so campaigns are stopped
+                  before that happens. Reading the balance costs nothing.
+                </p>
+
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={form.lowBalance.enabled}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        lowBalance: { ...prev.lowBalance, enabled: e.target.checked },
+                      }))
+                    }
+                  />
+                  <span>Pause every campaign when the balance reaches</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100000"
+                    step="1"
+                    className="inline-number"
+                    value={form.lowBalance.threshold}
+                    disabled={!form.lowBalance.enabled}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        lowBalance: { ...prev.lowBalance, threshold: e.target.value },
+                      }))
+                    }
+                    aria-label="Balance at which campaigns are paused"
+                  />
+                  <span>in the account currency</span>
+                </label>
+                <small className="muted">
+                  Checked about once a minute. Topping up does not restart anything:
+                  press Resume on each campaign, as with undelivered texts. If the
+                  balance cannot be read, nothing is paused.
                 </small>
               </div>
 

@@ -76,6 +76,13 @@ const automationSettingsSchema = new mongoose.Schema(
       enabled: { type: Boolean, default: true },
       afterUndeliveredInARow: { type: Number, default: 10, min: 1 },
     },
+    // P13: pause every campaign when the Twilio balance reaches this.
+    // Reading the balance is free; there is no auto-resume, to match the
+    // undelivered auto-pause above.
+    lowBalance: {
+      enabled: { type: Boolean, default: true },
+      threshold: { type: Number, default: 5, min: 0 },
+    },
     // Campaign plan C1 (Q8): numbers on the do-not-text list are always
     // skipped by campaigns; for manual texts and AI replies you choose.
     doNotTextList: {
