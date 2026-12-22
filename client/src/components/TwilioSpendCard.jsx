@@ -36,8 +36,24 @@ function Period({ title, data }) {
         ))}
         {data.other ? (
           <div>
-            <dt>Other (fees, calls, etc.)</dt>
+            <dt>{data.otherBreakdown ? "Other" : "Other (fees, calls, etc.)"}</dt>
             <dd>{money(data.other, data.unit)}</dd>
+          </div>
+        ) : null}
+        {/* P1: what "Other" is made of, when the figures add up. */}
+        {data.otherBreakdown?.lines.map((l) => (
+          <div key={l.category} className="spend-sub">
+            <dt>
+              {l.label}
+              {l.count ? <small> · {Number(l.count).toLocaleString()}</small> : null}
+            </dt>
+            <dd>{money(l.price, data.unit)}</dd>
+          </div>
+        ))}
+        {data.otherBreakdown?.rest ? (
+          <div className="spend-sub">
+            <dt>Everything else</dt>
+            <dd>{money(data.otherBreakdown.rest, data.unit)}</dd>
           </div>
         ) : null}
       </dl>

@@ -17,7 +17,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 
 | #  | Task | Why | Status | Branch | PR |
 |----|------|-----|--------|--------|----|
-| P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | ⬜ | | |
+| P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | 🟨 | `feat/spend-breakdown` | |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Retire staging | Decided 2026-12-22: branch already gone, server a month stale | 🟨 | `docs/retire-staging` | #109 |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | 🟨 | `fix/close-api-bypass-port` | #108 |
@@ -53,6 +53,46 @@ Most likely carrier fees per text and A2P 10DLC registration fees, but not confi
 **Plan:** read the same usage records and list the biggest non-zero categories inside "Other"
 (e.g. carrier fees, 10DLC fees) with their own lines, so the card adds up and says what each is.
 No extra Twilio cost: reading usage records is free.
+
+**Built 2026-12-22 (branch `feat/spend-breakdown`); needs no live data to work.**
+
+This turned out to need no new call to Twilio. "Other" was a **subtraction**, not a bucket:
+`summarizeUsage()` computed it as `totalprice` minus the three lines it knows (`sms`, `lookups`,
+`phonenumbers`). The usage records it already had in hand carried every other category too — the
+code simply ignored them.
+
+**Why it had been left as one line:** Twilio's categories overlap. `sms` is a rollup over
+`sms-outbound`, `sms-outbound-longcode` and more, and `totalprice` is the grand total, so summing
+every category that isn't already a line would count the same money several times. Subtraction
+was the safe choice.
+
+**New `server/utils/spendBreakdown.js`** handles that with three rules:
+1. drop `totalprice` and anything inside a subtree already shown as a line (matched on the `-`
+   boundary, so `smsfoo` is not mistaken for a child of `sms`);
+2. among what is left, drop any category that is an ancestor of another one present, keeping the
+   leaves;
+3. add a remainder line for whatever the leaves don't account for, so the breakdown always adds
+   up to "Other" exactly — and if the leaves come to **more** than "Other", an overlap slipped
+   through, so report nothing and let the card fall back to the single "Other" line.
+
+Rule 3 is what makes this safe to ship without live data: it can show a correct breakdown, or a
+partial one with the rest named "Everything else", but never figures that double-count.
+
+Labels come from Twilio's own `description` on each usage record, falling back to a prettified
+slug, so no category names are guessed.
+
+**Checked:** 19 new unit tests (252 server, up from 233), client 16, lint unchanged from the
+pre-existing baseline (1 error, 2 warnings), build clean. Against a stubbed November matching the
+ticket's figures ($159.00 total, $46.10 other), the card returns Carrier Fees $40.00 and A2P
+10DLC Registration Fees $6.10, remainder 0, with `sms-outbound` correctly absent and the whole
+card adding to $159.00.
+
+**Not checked:** the card in a browser — the local app was signed out and the admin password is
+the live credential, so I did not sign in. The CSS was checked statically instead: no
+`.chat-panel` rule targets `dt`/`dd`, so `.spend-lines .spend-sub dt` (0,2,1) beats
+`.spend-lines dt` (0,1,1) without `!important`. Also unconfirmed: which categories November
+really contains. The fallback means a wrong guess shows the old single line rather than bad
+figures.
 
 ### P2. Look up the real status and price of old "accepted" texts
 Before fix #18 (delivery reports), campaign texts were saved as "accepted" and never updated.
