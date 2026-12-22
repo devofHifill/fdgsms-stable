@@ -33,7 +33,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ✅ | `fix/report-delivered-per-step` | #100 |
 | P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
-| P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
+| P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | 🟨 | `docs/env-admin-comment` | |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ✅ | `fix/dashboard-counts` | #90 |
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ✅ | `fix/layout-overflow-and-icons` | #91 |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ✅ | `fix/inbox-dates-and-statuses` | #92 |
@@ -567,6 +567,21 @@ misleading for anyone setting the project up.
 **Plan:** reword it to say what's true — these are the only login credentials, read from the
 environment at login, and changing them means editing `.env` and restarting. Found while checking
 P16; a one-line change, worth doing whether or not P16 ever happens.
+
+**Done 2026-12-22 (branch `docs/env-admin-comment`).** Checked before rewriting: there is no
+`User` model, nothing in `index.js` seeds anything, and `ADMIN_EMAIL` / `ADMIN_PASSWORD` appear
+in exactly one place — `authController.js:59-60`, read from the environment at login. So the
+comment described a design the code has never had.
+
+The replacement says what is true: these two values *are* the account, there is no sign-up and no
+password reset, and changing the login means editing the file and restarting. It also notes that
+`ADMIN_PASSWORD` is held and compared as plain text, which is the part someone setting the
+project up most needs to know.
+
+The same two keys sit in `server/.env.example` with no comment at all, so the same note went
+there — one file corrected and the other left silent would just move the confusion.
+
+Docs only: no code, no tests, nothing to verify beyond the claims above.
 
 ### P18. Dashboard enrollment numbers are wrong
 The Dashboard says **Total Enrollments 25** and its "Enrollment status" chart reads 0 active / 11
