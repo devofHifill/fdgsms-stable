@@ -1168,6 +1168,10 @@ a.list-row + a.list-row { margin-top: var(--s2); }
 }
 /* Campaign plan C3: today's step-1 progress */
 .campaign-today { font-size: 12.5px; color: var(--muted); margin: 6px 0 2px; }
+/* P12: why a campaign is finishing, when someone asked for it */
+.campaign-finishing-note {
+  font-size: 12.5px; color: var(--warn); margin: 6px 0 2px;
+}
 /* Campaign plan C4: schedule */
 .schedule-block { gap: 8px; }
 .day-picks { display: flex; flex-wrap: wrap; gap: 6px; }

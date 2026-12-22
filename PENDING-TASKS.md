@@ -28,7 +28,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ⬜ | | |
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
-| P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ⬜ | | |
+| P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | 🟨 | `fix/campaign-finishing` | |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
@@ -172,6 +172,34 @@ it. Right now nothing but `campaignScheduleService` can set it, and only for `en
 `contacts_ran_out`. So: add a button that sets `state: "finishing"` with
 `finishingReason: "manual"`, show it on the campaign card, and allow going back to `running`
 (`campaignController.js:197` already un-finishes an end-date campaign, so follow that).
+
+**Done 2026-12-22 (branch `fix/campaign-finishing`).** As the plan said: the behaviour was
+already there and only the trigger was missing. `acceptsNewContacts` returns false for any
+`finishing` campaign whatever the reason, so `automationWorker.js:240` already starts nobody new.
+This adds the third reason, `manual`, a `POST /api/campaigns/:id/finishing` endpoint and a card
+button reading **No new contacts** / **Allow new contacts**.
+
+Four things the plan did not say:
+- **Only a manual finish can be undone from the card.** Undoing an `end_date` or
+  `contacts_ran_out` finish would last about a minute before `updateCampaignStates` set it back,
+  so each is refused with the thing that *would* change it (move the end date; add contacts).
+- **Resuming is refused once the end date has passed**, for the same reason: it would flip to
+  running and be finished again a minute later under a different reason.
+- **The write is conditional on the state it was decided from.** The scheduler runs every minute
+  and may have moved the campaign since it was read; a lost race returns 409 rather than
+  overwriting.
+- **Enrolling is still refused, with new wording.** `prepareForNewContacts` said "reached its
+  end", which sent people looking for an end date that isn't there. Refusing is right, not just
+  consistent: the worker would never start them, so they would sit `active` for ever and the
+  campaign could never reach `completed`.
+
+**Known consequence, warned about in the confirm dialog:** a campaign set to finishing with
+nobody mid-sequence is marked `completed` by the scheduler within a minute, and completed is
+terminal. Verified both ways on throwaway data: with an active enrollment it stayed `finishing`
+and kept `reason: manual`; with none it became `completed`.
+
+**Not covered:** no observation of the worker actually declining to start a contact, which needs
+sending. That path is `acceptsNewContacts`, which is unchanged and already tested.
 
 ### P13. Low Twilio balance guard
 Nothing in the server reads the Twilio account balance. When it runs out, campaigns keep trying
