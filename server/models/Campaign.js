@@ -71,7 +71,7 @@ const campaignSchema = new mongoose.Schema(
       enum: ["running", "finishing", "completed", "stopped"],
       default: "running",
     },
-    finishingReason: { type: String, default: "" }, // end_date | contacts_ran_out
+    finishingReason: { type: String, default: "" }, // end_date | contacts_ran_out | manual
     finishingAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
     // Campaign plan C5: Stop is final (Pause = isActive false, resumable).

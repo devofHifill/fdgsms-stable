@@ -91,6 +91,12 @@ function scheduleText(campaign, timeZone) {
   return parts.join(" · ");
 }
 
+// P12: only a finish someone asked for can be undone from the card. The other
+// two reasons are the scheduler's and it would set them again within a minute.
+function isManuallyFinishing(campaign) {
+  return campaign?.state === "finishing" && campaign?.finishingReason === "manual";
+}
+
 function campaignStatus(campaign) {
   if (campaign.state === "stopped") return { label: "Stopped", cls: "badge-gray" };
   if (!campaign.isActive) {
@@ -432,6 +438,43 @@ export default function CampaignsPage() {
     }
   }
 
+  // P12: "let the people already in it finish, but start nobody new".
+  // Separate from Pause (which holds everything) and Stop (which is final).
+  async function toggleFinishing(campaign) {
+    const turningOn = !isManuallyFinishing(campaign);
+
+    if (
+      turningOn &&
+      !window.confirm(
+        `Stop "${campaign.name}" from starting new contacts?\n\n` +
+          "Contacts already in it finish their remaining steps. Nobody new starts, " +
+          "and you cannot enroll more until you undo this.\n\n" +
+          "If nobody is still mid-sequence, the campaign will be marked Completed, " +
+          "which cannot be undone."
+      )
+    ) {
+      return;
+    }
+
+    try {
+      setBusyId(campaign._id);
+      setError("");
+      setSuccess("");
+
+      const data = await apiFetch(`/campaigns/${campaign._id}/finishing`, {
+        method: "POST",
+        body: JSON.stringify({ finishing: turningOn }),
+      });
+
+      setSuccess(data.message || "Campaign updated");
+      await loadCampaigns();
+    } catch (err) {
+      setError(err.message || "Failed to update campaign");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   async function cloneCampaign(campaign) {
     try {
       setBusyId(campaign._id);
@@ -631,6 +674,18 @@ export default function CampaignsPage() {
                         </div>
                       ) : null}
 
+                      {/* "Finishing" alone does not say which of the three
+                          reasons it is, and only this one can be undone. */}
+                      {isManuallyFinishing(campaign) ? (
+                        <div className="campaign-finishing-note">
+                          Not starting new contacts
+                          {campaign.finishingAt
+                            ? ` since ${formatWhen(campaign.finishingAt, accountTz)}`
+                            : ""}
+                          . Contacts already in it finish their steps.
+                        </div>
+                      ) : null}
+
                       <div className="campaign-step-preview">
                         {(campaign.steps || []).map((step) => (
                           <div key={step.stepNumber} className="campaign-step-row">
@@ -743,6 +798,26 @@ export default function CampaignsPage() {
                                   ? "Resume"
                                   : "Start"}
                             </button>
+                            {/* Hidden while the scheduler is the reason it is
+                                finishing: this button could not undo that. */}
+                            {!campaign.state ||
+                            campaign.state === "running" ||
+                            isManuallyFinishing(campaign) ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleFinishing(campaign)}
+                                disabled={busyId === campaign._id}
+                                title={
+                                  isManuallyFinishing(campaign)
+                                    ? "Let this campaign start new contacts again"
+                                    : "Let contacts already in it finish; start nobody new"
+                                }
+                              >
+                                {isManuallyFinishing(campaign)
+                                  ? "Allow new contacts"
+                                  : "No new contacts"}
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className="danger-text"

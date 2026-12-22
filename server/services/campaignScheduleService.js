@@ -1,8 +1,9 @@
 // campaignScheduleService.js → campaign plan C4: Running → Finishing → Completed.
 //
 // Finishing: the campaign stops starting new contacts (end date/days/weeks
-// reached, or — with "until contacts run out" — every contact has had step 1);
-// contacts already in the sequence finish their remaining steps.
+// reached, or — with "until contacts run out" — every contact has had step 1,
+// or someone asked for it — see campaignFinishing.js, P12); contacts already
+// in the sequence finish their remaining steps.
 // Completed: nobody is left in the sequence. Checked once a minute.
 import Campaign from "../models/Campaign.js";
 import Enrollment from "../models/Enrollment.js";
@@ -111,11 +112,22 @@ export async function prepareForNewContacts(campaign, now = new Date()) {
     return { ok: false, message: "This campaign was stopped and no longer takes new contacts. Clone it to run it again." };
   }
 
+  if (state === "completed") {
+    return {
+      ok: false,
+      message: "This campaign has completed and no longer takes new contacts. Clone it to run it again.",
+    };
+  }
+
+  // P12: a campaign set to finishing by hand did not "reach its end", and
+  // saying so sent people looking for an end date that isn't there. Enrolling
+  // is still refused — the worker would not start them, so they would sit
+  // active for ever and the campaign could never reach completed.
   return {
     ok: false,
     message:
-      state === "completed"
-        ? "This campaign has completed and no longer takes new contacts. Clone it to run it again."
+      campaign.finishingReason === "manual"
+        ? "This campaign is set to finish: it is not starting new contacts. Undo that on the campaign to enroll more."
         : "This campaign has reached its end and no longer takes new contacts; contacts already in it are finishing their steps.",
   };
 }
