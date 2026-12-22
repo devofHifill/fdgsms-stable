@@ -194,10 +194,14 @@ box calls `:5000` today — realistically an n8n workflow pointed at the IP:port
 `http://fdgsms-server:4000`. Commands for that, and the after-deploy checks, are in
 `DEPLOY-NOTES.md`.
 
-**Left alone deliberately:** the `client` service is still `5175:3000` on every interface. Same
-pattern, lower risk (static files, nothing to authenticate), and fix #15 found that address
-serves the app but cannot reach an API, so it is a broken mirror. Out of P4's scope; one line
-if wanted.
+**The client port, left alone at the time, was closed afterwards** on branch
+`fix/close-client-bypass-port`. `client` was `5175:3000` on every interface — the same pattern,
+lower risk (static files, nothing to authenticate), and fix #15 found that address serves the app
+but cannot reach an API, so it was a broken mirror rather than a working way in. It was out of
+P4's scope, and it stayed out: it went in as its own change. The reason for doing it then rather
+than later is that P4 already needs a redeploy, and both lines are in the same file, so one
+deploy closes both. All three services now bind to `127.0.0.1` (`docker compose config`:
+`host_ip: 127.0.0.1` on client, server and mongodb).
 
 ### P5. Delete the live test campaign
 "C1 delivery test (delete after)" (id `6b095806304a26d941db3168`) was made on live for the C1

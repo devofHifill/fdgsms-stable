@@ -68,8 +68,15 @@ services:
         VITE_API_URL: /api
     container_name: fdgsms-client
     restart: unless-stopped
+    # Bound to localhost for the same reason as the API above: Traefik reaches
+    # this container over the shared n8n_default network on port 3000, not
+    # through a published port. Lower stakes than the API — these are static
+    # files with nothing to authenticate — but http://<host>:5175 served the
+    # whole app around Traefik, without its TLS, and fix #15 found that copy
+    # could not reach an API anyway, so it was a broken mirror rather than a
+    # working way in.
     ports:
-      - "5175:3000"
+      - "127.0.0.1:5175:3000"
     depends_on:
       - server
     networks:
