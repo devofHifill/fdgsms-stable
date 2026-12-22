@@ -48,12 +48,10 @@ export function summarizeUsage(records = []) {
   const total = totalRecord ? num(totalRecord.price) : known;
   const other = Math.max(round(total - known), 0);
 
-  // P1: name what's inside "other". The categories already shown as lines are
-  // excluded with their whole subtrees, so nothing is counted twice.
-  const otherBreakdown = buildOtherBreakdown(records, {
-    other,
-    exclude: SPEND_LINES.flatMap((line) => line.categories),
-  });
+  // P1: name what's inside "other", from the charges known to be billed on
+  // top of the lines above. See spendBreakdown.js for why a category's name
+  // cannot be used to work that out.
+  const otherBreakdown = buildOtherBreakdown(records, { other });
 
   const r0 = records[0];
   return {

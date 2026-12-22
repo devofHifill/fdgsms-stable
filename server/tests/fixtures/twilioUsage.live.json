@@ -1,0 +1,116 @@
+[
+ {
+  "category": "totalprice",
+  "price": "51.6388",
+  "count": "null",
+  "description": "Total Price"
+ },
+ {
+  "category": "channels",
+  "price": "31.9368",
+  "count": "4764",
+  "description": "Channels"
+ },
+ {
+  "category": "sms",
+  "price": "20.1358",
+  "count": "2415",
+  "description": "SMS"
+ },
+ {
+  "category": "sms-outbound",
+  "price": "19.09",
+  "count": "2291",
+  "description": "Outbound SMS"
+ },
+ {
+  "category": "sms-outbound-longcode",
+  "price": "19.09",
+  "count": "2291",
+  "description": "Standard Outbound SMS"
+ },
+ {
+  "category": "lookups",
+  "price": "17.36",
+  "count": "4412",
+  "description": "Lookups"
+ },
+ {
+  "category": "enhanced-line-type-lookups",
+  "price": "17.36",
+  "count": "2170",
+  "description": "Line Type Intelligence"
+ },
+ {
+  "category": "bundle-sms-bucket",
+  "price": "13.8942",
+  "count": "1668",
+  "description": "Bundle - SMS Bucket - All US SMS"
+ },
+ {
+  "category": "sms-messages-carrierfees",
+  "price": "10.301",
+  "count": "2348",
+  "description": "SMS Carrier Fees"
+ },
+ {
+  "category": "phonenumbers",
+  "price": "2.3",
+  "count": "2",
+  "description": "Phone Numbers"
+ },
+ {
+  "category": "phonenumbers-local",
+  "price": "2.3",
+  "count": "2",
+  "description": "Local Phone Numbers"
+ },
+ {
+  "category": "a2p-registration-fees",
+  "price": "1.5",
+  "count": "1",
+  "description": "Messaging A2P Registration Fees"
+ },
+ {
+  "category": "a2p-10dlc-registrationfees-monthly",
+  "price": "1.5",
+  "count": "1",
+  "description": "Registration Fees - Monthly Fees"
+ },
+ {
+  "category": "a2p-10dlc-registrationfees-campaigncharges",
+  "price": "1.5",
+  "count": "1",
+  "description": "Campaign Charges"
+ },
+ {
+  "category": "sms-inbound",
+  "price": "1.0458",
+  "count": "124",
+  "description": "Inbound SMS"
+ },
+ {
+  "category": "sms-inbound-longcode",
+  "price": "1.0458",
+  "count": "124",
+  "description": "Standard Inbound SMS"
+ },
+ {
+  "category": "mms",
+  "price": "0.033",
+  "count": "2",
+  "description": "MMS"
+ },
+ {
+  "category": "mms-inbound",
+  "price": "0.033",
+  "count": "2",
+  "description": "Inbound MMS"
+ },
+ {
+  "category": "mms-messages-carrierfees",
+  "price": "0.009",
+  "count": "1",
+  "description": "MMS Carrier Fees"
+ }
+]

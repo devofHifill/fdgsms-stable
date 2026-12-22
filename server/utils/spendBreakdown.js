@@ -1,31 +1,47 @@
 // spendBreakdown.js → P1: say what the Dashboard's "Other" Twilio spend is.
 //
 // The spend card shows texts, lookups and number rental as their own lines and
-// lumps the rest into one "Other" figure. In November that was $46.10 of
-// $159.00 (29%), which the card could not explain.
+// lumps the rest into one "Other" figure. This names what is inside it, from
+// the usage records the card already fetches — no extra call to Twilio.
 //
-// "Other" is a subtraction, not a bucket: summarizeUsage() computes it as
-// totalprice minus the lines it knows. The usage records it already has in
-// hand carry every other category too, so the breakdown needs no extra call
-// to Twilio — reading usage records is free either way.
+// ---------------------------------------------------------------------------
+// This was rewritten after the first version fell back to a single "Other" line
+// against the real account. That version assumed Twilio nests categories by
+// name, so "sms-outbound" sits inside "sms" and the money is counted once.
+// Reading the live records showed the assumption is wrong in BOTH directions:
 //
-// The hazard is that Twilio's categories overlap. "sms" is a rollup over
-// "sms-outbound", "sms-outbound-longcode" and others, and "totalprice" is the
-// grand total, so naively summing every category that isn't already a line
-// would count the same money several times over. Two rules keep that from
-// happening, and a third makes a mistake harmless:
+//   * "sms-messages-carrierfees" ($10.30) is NOT part of the "sms" rollup
+//     ($20.14) — carrier fees are charged separately and really do belong in
+//     "Other" — yet a prefix rule drops it as if it were already counted.
+//   * "channels" ($31.94) and "bundle-sms-bucket" ($13.89) share no prefix
+//     with the shown lines but overlap them heavily: they are alternative
+//     views of the same spend, not extra charges.
+//   * "a2p-registration-fees", "a2p-10dlc-registrationfees-monthly" and
+//     "a2p-10dlc-registrationfees-campaigncharges" were each $1.50 — the same
+//     $1.50 three times, under names that share no common prefix.
 //
-//   1. Drop "totalprice" and anything inside a subtree already shown as a
-//      line, so money counted once is never counted again.
-//   2. Among what's left, drop any category that is an ancestor of another
-//      one present, keeping the leaves.
-//   3. Add a remainder line for whatever the leaves don't account for, so the
-//      breakdown always adds up to "Other" exactly. If the leaves come to
-//      MORE than "Other", the rules above missed an overlap: report nothing
-//      and let the card fall back to the single "Other" line, rather than
-//      show figures that double-count.
+// So a category's name says nothing reliable about whether its money is
+// already counted elsewhere. Instead of guessing, this names the charges we
+// know are separate, and lets anything else fall into a remainder line. That
+// is safe by construction: a sum can only exceed "Other" if two NAMED
+// categories overlap each other, and everything unrecognised is still shown,
+// just as "Everything else" rather than by name.
 
-// Over this, a sum that exceeds "Other" is a real overlap rather than
+// Charges known to be billed on top of texts, lookups and number rental, and
+// so to be genuinely inside "Other". Twilio's own `description` is preferred
+// when present; `label` is the fallback.
+export const OTHER_LINE_CATEGORIES = [
+  { category: "sms-messages-carrierfees", label: "SMS carrier fees" },
+  { category: "mms-messages-carrierfees", label: "MMS carrier fees" },
+  { category: "a2p-registration-fees", label: "A2P 10DLC registration" },
+  { category: "mms", label: "Picture messages (MMS)" },
+  { category: "calls", label: "Calls" },
+  { category: "recordings", label: "Recordings" },
+  { category: "verify", label: "Verify" },
+  { category: "shortcodes", label: "Short codes" },
+];
+
+// Over this, a named sum that exceeds "Other" is a real overlap rather than
 // floating-point noise. Half a cent.
 export const RECONCILE_TOLERANCE = 0.005;
 
@@ -38,8 +54,8 @@ const num = (v) => {
 };
 const round = (n) => Math.round(n * 1e4) / 1e4;
 
-// "a2p-registration-fees" → "A2p registration fees". Only used when Twilio
-// gives no description of its own.
+// "a2p-registration-fees" → "A2p registration fees". Only reached when Twilio
+// sends neither a description nor a category we have a label for.
 export function prettifyCategory(category) {
   const slug = String(category || "").trim();
   if (!slug) return "Other";
@@ -48,61 +64,42 @@ export function prettifyCategory(category) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-// Is `category` inside `ancestor`'s subtree? Twilio nests by name, so
-// "sms-outbound" sits under "sms". Equal names count as inside.
-export function isInSubtree(category, ancestor) {
-  const c = String(category || "");
-  const a = String(ancestor || "");
-  if (!c || !a) return false;
-  return c === a || c.startsWith(`${a}-`);
-}
-
-// Usage records → { lines, rest } that add up to `other`, or null when they
-// cannot be made to add up safely.
+// Usage records → { lines, rest } adding up to `other`, or null when there is
+// nothing to say.
 export function buildOtherBreakdown(
   records = [],
-  { other = 0, exclude = [], limit = MAX_BREAKDOWN_LINES } = {},
+  { other = 0, categories = OTHER_LINE_CATEGORIES, limit = MAX_BREAKDOWN_LINES } = {},
 ) {
   const target = round(num(other));
   if (target <= 0) return null;
 
-  const skip = ["totalprice", ...exclude.map(String)];
+  const wanted = new Map(categories.map((c) => [String(c.category), c.label]));
 
-  // Rule 1: not the grand total, and not inside a subtree already shown.
-  const candidates = records.filter((r) => {
+  const named = [];
+  for (const r of records) {
     const category = String(r?.category || "");
-    if (!category) return false;
-    if (skip.some((s) => isInSubtree(category, s))) return false;
-    return num(r.price) !== 0;
-  });
-  if (candidates.length === 0) return null;
+    if (!wanted.has(category)) continue;
+    const price = num(r.price);
+    if (price === 0) continue;
+    named.push({
+      category,
+      label: String(r.description || "").trim() || wanted.get(category) || prettifyCategory(category),
+      price: round(price),
+      count: num(r.count),
+    });
+  }
+  if (named.length === 0) return null;
 
-  // Rule 2: keep the leaves.
-  const leaves = candidates.filter(
-    (r) =>
-      !candidates.some(
-        (o) => o !== r && isInSubtree(String(o.category), String(r.category)) && String(o.category) !== String(r.category),
-      ),
-  );
-  if (leaves.length === 0) return null;
-
-  const sum = round(leaves.reduce((s, r) => s + num(r.price), 0));
-
-  // Rule 3: a sum larger than "Other" means an overlap slipped through.
+  // Guard: with an allow-list this should not fire, but if two named
+  // categories ever overlap, say nothing rather than double-count.
+  const sum = round(named.reduce((s, l) => s + l.price, 0));
   if (sum - target > RECONCILE_TOLERANCE) return null;
 
-  const sorted = [...leaves].sort((a, b) => num(b.price) - num(a.price));
-  const shown = sorted.slice(0, Math.max(0, limit));
+  named.sort((a, b) => b.price - a.price);
+  const lines = named.slice(0, Math.max(0, limit));
 
-  const lines = shown.map((r) => ({
-    category: String(r.category),
-    label: String(r.description || "").trim() || prettifyCategory(r.category),
-    price: round(num(r.price)),
-    count: num(r.count),
-  }));
-
-  const named = round(lines.reduce((s, l) => s + l.price, 0));
-  const rest = round(target - named);
+  const shown = round(lines.reduce((s, l) => s + l.price, 0));
+  const rest = round(target - shown);
 
   return { lines, rest: Math.abs(rest) < RECONCILE_TOLERANCE ? 0 : rest };
 }

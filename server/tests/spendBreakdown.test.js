@@ -1,181 +1,195 @@
 // Run with: node --test "tests/*.test.js"
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   buildOtherBreakdown,
-  isInSubtree,
   prettifyCategory,
+  OTHER_LINE_CATEGORIES,
   MAX_BREAKDOWN_LINES,
   RECONCILE_TOLERANCE,
 } from "../utils/spendBreakdown.js";
-import { summarizeUsage, SPEND_LINES } from "../services/twilioSpendService.js";
+import { summarizeUsage } from "../services/twilioSpendService.js";
 
 const rec = (category, price, count = "0", description = "") => ({
-  category, price, count, description, priceUnit: "usd",
-});
-const exclude = SPEND_LINES.flatMap((l) => l.categories);
-
-// --- the subtree rule -------------------------------------------------
-
-test("a category is inside its own subtree and its parent's", () => {
-  assert.equal(isInSubtree("sms", "sms"), true);
-  assert.equal(isInSubtree("sms-outbound", "sms"), true);
-  assert.equal(isInSubtree("sms-outbound-longcode", "sms"), true);
+  category, price: String(price), count, description, priceUnit: "usd",
 });
 
-test("a lookalike prefix is not a subtree", () => {
-  // "smsfoo" starts with "sms" but is not "sms-..." — it must not be dropped.
-  assert.equal(isInSubtree("smsfoo", "sms"), false);
-  assert.equal(isInSubtree("sms", "sms-outbound"), false);
-  assert.equal(isInSubtree("", "sms"), false);
-  assert.equal(isInSubtree("sms", ""), false);
-});
+// Captured from the real account on 2026-12-22, which is what showed the first
+// version's assumption to be wrong. Kept so a future change cannot quietly
+// reintroduce the same mistake.
+const LIVE = JSON.parse(readFileSync(new URL("./fixtures/twilioUsage.live.json", import.meta.url)));
 
-// --- labels -----------------------------------------------------------
+// --- the real account -------------------------------------------------
 
-test("a slug becomes readable when Twilio gives no description", () => {
-  assert.equal(prettifyCategory("a2p-registration-fees"), "A2p registration fees");
-  assert.equal(prettifyCategory("carrier_fees"), "Carrier fees");
-  assert.equal(prettifyCategory(""), "Other");
-  assert.equal(prettifyCategory(null), "Other");
-});
-
-test("Twilio's own description wins over the slug", () => {
-  const b = buildOtherBreakdown(
-    [rec("carrier-fees", 40, "0", "Carrier Fees")],
-    { other: 40, exclude },
-  );
-  assert.equal(b.lines[0].label, "Carrier Fees");
-});
-
-test("a blank or whitespace description falls back to the slug", () => {
-  const b = buildOtherBreakdown([rec("carrier-fees", 40, "0", "   ")], { other: 40, exclude });
-  assert.equal(b.lines[0].label, "Carrier fees");
-});
-
-// --- the real case ----------------------------------------------------
-
-test("November's $46.10 of Other is named and adds up", () => {
-  const records = [
-    rec("totalprice", 159.0),
-    rec("sms", 100.0, "12000"),
-    rec("sms-outbound", 95.0, "11000"), // inside "sms": must not appear
-    rec("lookups", 9.9, "990"),
-    rec("phonenumbers", 3.0, "2"),
-    rec("carrier-fees", 40.0, "12000", "Carrier Fees"),
-    rec("a2p-registration-fees", 6.1, "1", "A2P 10DLC Registration Fees"),
-  ];
-  const s = summarizeUsage(records);
-  assert.equal(s.other, 46.1);
+test("the live records: every penny of Other is named", () => {
+  const s = summarizeUsage(LIVE);
+  assert.equal(s.total, 51.6388);
+  assert.equal(s.other, 11.843);
   assert.deepEqual(
     s.otherBreakdown.lines.map((l) => [l.category, l.price]),
-    [["carrier-fees", 40], ["a2p-registration-fees", 6.1]],
+    [
+      ["sms-messages-carrierfees", 10.301],
+      ["a2p-registration-fees", 1.5],
+      ["mms", 0.033],
+      ["mms-messages-carrierfees", 0.009],
+    ],
   );
-  assert.equal(s.otherBreakdown.rest, 0);
-  // The whole card adds up: lines + named + rest === total.
+  assert.equal(s.otherBreakdown.rest, 0, "nothing should be left unexplained");
   const shown =
     s.lines.reduce((t, l) => t + l.price, 0) +
     s.otherBreakdown.lines.reduce((t, l) => t + l.price, 0) +
     s.otherBreakdown.rest;
-  assert.ok(Math.abs(shown - s.total) < RECONCILE_TOLERANCE);
+  assert.ok(Math.abs(shown - s.total) < RECONCILE_TOLERANCE, `card sums to ${shown}, total is ${s.total}`);
 });
 
-test("biggest first", () => {
+test("the live records: labels come from Twilio's own descriptions", () => {
+  const s = summarizeUsage(LIVE);
+  assert.deepEqual(s.otherBreakdown.lines.map((l) => l.label), [
+    "SMS Carrier Fees",
+    "Messaging A2P Registration Fees",
+    "MMS",
+    "MMS Carrier Fees",
+  ]);
+});
+
+// --- the three traps that broke the first version ---------------------
+
+test("carrier fees are counted, though the name looks like part of `sms`", () => {
+  // The whole bug: "sms-messages-carrierfees" starts with "sms-" but is NOT
+  // inside the sms rollup — it is charged on top, and is the largest single
+  // thing in Other. A prefix rule dropped it.
   const b = buildOtherBreakdown(
-    [rec("small", 1), rec("big", 30), rec("middling", 10)],
-    { other: 41, exclude },
+    [rec("sms", 20.1358), rec("sms-outbound", 19.09), rec("sms-messages-carrierfees", 10.301)],
+    { other: 10.301 },
   );
-  assert.deepEqual(b.lines.map((l) => l.category), ["big", "middling", "small"]);
-});
-
-// --- not counting the same money twice --------------------------------
-
-test("categories already shown as lines are left out, with their subtrees", () => {
-  const b = buildOtherBreakdown(
-    [rec("sms", 100), rec("sms-outbound", 95), rec("lookups", 9.9), rec("phonenumbers", 3), rec("calls", 2)],
-    { other: 2, exclude },
-  );
-  assert.deepEqual(b.lines.map((l) => l.category), ["calls"]);
-});
-
-test("the grand total is never a line", () => {
-  const b = buildOtherBreakdown([rec("totalprice", 159), rec("calls", 2)], { other: 2, exclude });
-  assert.deepEqual(b.lines.map((l) => l.category), ["calls"]);
-});
-
-test("a parent inside Other gives way to its children", () => {
-  // "mms" and its two details all appear; only the details should be listed.
-  const b = buildOtherBreakdown(
-    [rec("mms", 10), rec("mms-outbound", 7), rec("mms-inbound", 3)],
-    { other: 10, exclude },
-  );
-  assert.deepEqual(b.lines.map((l) => l.category).sort(), ["mms-inbound", "mms-outbound"]);
+  assert.deepEqual(b.lines.map((l) => l.category), ["sms-messages-carrierfees"]);
   assert.equal(b.rest, 0);
 });
 
-test("overlap that slips through reports nothing rather than double-counting", () => {
-  // Two unrelated categories that between them exceed Other: something is
-  // being counted twice, so the card must fall back to one "Other" line.
-  const b = buildOtherBreakdown([rec("calls", 40), rec("mms", 40)], { other: 46.1, exclude });
-  assert.equal(b, null);
+test("`channels` and `bundle-sms-bucket` are never counted", () => {
+  // Alternative views of spend already shown, sharing no prefix with it.
+  // Counting them put the sum far over Other and killed the whole breakdown.
+  const b = buildOtherBreakdown(
+    [rec("channels", 31.9368), rec("bundle-sms-bucket", 13.8942), rec("mms", 0.033)],
+    { other: 0.033 },
+  );
+  assert.deepEqual(b.lines.map((l) => l.category), ["mms"]);
+  assert.equal(b.rest, 0);
+});
+
+test("the A2P fee is counted once, not once per alias", () => {
+  // These three were each $1.50 on the live account: the same $1.50 under
+  // names that share no common prefix.
+  const b = buildOtherBreakdown(
+    [
+      rec("a2p-registration-fees", 1.5),
+      rec("a2p-10dlc-registrationfees-monthly", 1.5),
+      rec("a2p-10dlc-registrationfees-campaigncharges", 1.5),
+    ],
+    { other: 1.5 },
+  );
+  assert.deepEqual(b.lines.map((l) => [l.category, l.price]), [["a2p-registration-fees", 1.5]]);
+  assert.equal(b.rest, 0);
+});
+
+// --- labels -----------------------------------------------------------
+
+test("our own label is used when Twilio sends no description", () => {
+  const b = buildOtherBreakdown([rec("sms-messages-carrierfees", 10)], { other: 10 });
+  assert.equal(b.lines[0].label, "SMS carrier fees");
+});
+
+test("a whitespace-only description falls back to our label", () => {
+  const b = buildOtherBreakdown([rec("calls", 5, "0", "   ")], { other: 5 });
+  assert.equal(b.lines[0].label, "Calls");
+});
+
+test("a slug is made readable as a last resort", () => {
+  assert.equal(prettifyCategory("a2p-registration-fees"), "A2p registration fees");
+  assert.equal(prettifyCategory("carrier_fees"), "Carrier fees");
+  assert.equal(prettifyCategory(""), "Other");
+  assert.equal(prettifyCategory(null), "Other");
+  const b = buildOtherBreakdown([rec("surprise-fee", 5)], {
+    other: 5,
+    categories: [{ category: "surprise-fee" }],
+  });
+  assert.equal(b.lines[0].label, "Surprise fee");
 });
 
 // --- the remainder ----------------------------------------------------
 
-test("what the named lines miss becomes a remainder, so it still adds up", () => {
-  const b = buildOtherBreakdown([rec("calls", 30)], { other: 46.1, exclude });
-  assert.equal(b.lines.length, 1);
-  assert.equal(b.rest, 16.1);
+test("an unrecognised charge shows as a remainder, not as a wrong line", () => {
+  // Something new in Other that we have no name for: the figures still add up.
+  const b = buildOtherBreakdown([rec("calls", 4), rec("brand-new-twilio-fee", 6)], { other: 10 });
+  assert.deepEqual(b.lines.map((l) => l.category), ["calls"]);
+  assert.equal(b.rest, 6, "the unknown 6 must still be shown, as Everything else");
 });
 
 test("only the biggest few are named; the tail becomes the remainder", () => {
-  const many = Array.from({ length: MAX_BREAKDOWN_LINES + 3 }, (_, i) => rec(`cat${i}`, i + 1));
-  const other = many.reduce((t, r) => t + Number(r.price), 0);
-  const b = buildOtherBreakdown(many, { other, exclude });
+  const cats = OTHER_LINE_CATEGORIES.slice(0, MAX_BREAKDOWN_LINES + 2);
+  const recs = cats.map((c, i) => rec(c.category, i + 1));
+  const other = recs.reduce((t, r) => t + Number(r.price), 0);
+  const b = buildOtherBreakdown(recs, { other });
   assert.equal(b.lines.length, MAX_BREAKDOWN_LINES);
   const named = b.lines.reduce((t, l) => t + l.price, 0);
   assert.ok(Math.abs(named + b.rest - other) < RECONCILE_TOLERANCE);
   assert.ok(b.rest > 0);
 });
 
-test("a sum a hair over Other is treated as rounding, not overlap", () => {
-  const b = buildOtherBreakdown([rec("calls", 46.102)], { other: 46.1, exclude });
-  assert.ok(b, "a fraction of a cent over should still reconcile");
+test("biggest first", () => {
+  const b = buildOtherBreakdown(
+    [rec("mms", 1), rec("calls", 30), rec("recordings", 10)],
+    { other: 41 },
+  );
+  assert.deepEqual(b.lines.map((l) => l.category), ["calls", "recordings", "mms"]);
+});
+
+// --- the guard --------------------------------------------------------
+
+test("named lines that exceed Other report nothing rather than double-count", () => {
+  const b = buildOtherBreakdown([rec("calls", 40), rec("mms", 40)], { other: 46.1 });
+  assert.equal(b, null);
+});
+
+test("a fraction of a cent over is rounding, not an overlap", () => {
+  const b = buildOtherBreakdown([rec("calls", 46.102)], { other: 46.1 });
+  assert.ok(b, "should still reconcile");
   assert.equal(b.rest, 0);
 });
 
 // --- nothing to say ---------------------------------------------------
 
 test("no Other, nothing to break down", () => {
-  assert.equal(buildOtherBreakdown([rec("calls", 2)], { other: 0, exclude }), null);
-  assert.equal(buildOtherBreakdown([rec("calls", 2)], { other: -5, exclude }), null);
+  assert.equal(buildOtherBreakdown([rec("calls", 2)], { other: 0 }), null);
+  assert.equal(buildOtherBreakdown([rec("calls", 2)], { other: -5 }), null);
 });
 
-test("no records, or only zero-priced ones", () => {
-  assert.equal(buildOtherBreakdown([], { other: 46.1, exclude }), null);
-  assert.equal(buildOtherBreakdown([rec("calls", 0), rec("mms", "0.00")], { other: 46.1, exclude }), null);
-  assert.equal(buildOtherBreakdown([rec("", 5)], { other: 46.1, exclude }), null);
+test("no records, or none we can name", () => {
+  assert.equal(buildOtherBreakdown([], { other: 11.8 }), null);
+  assert.equal(buildOtherBreakdown([rec("channels", 31.9)], { other: 11.8 }), null);
+  assert.equal(buildOtherBreakdown([rec("calls", 0)], { other: 11.8 }), null);
 });
 
 test("junk prices are not read as money", () => {
-  // Number("") and Number(null) are both 0 — they must not become lines.
-  assert.equal(buildOtherBreakdown([rec("calls", null), rec("mms", "")], { other: 46.1, exclude }), null);
-  const b = buildOtherBreakdown([rec("calls", "abc"), rec("mms", 5)], { other: 46.1, exclude });
+  // Number(null) and Number("") are both 0 — they must not become lines.
+  assert.equal(buildOtherBreakdown([{ category: "calls", price: null }], { other: 11.8 }), null);
+  assert.equal(buildOtherBreakdown([{ category: "calls", price: "" }], { other: 11.8 }), null);
+  const b = buildOtherBreakdown([rec("calls", "abc"), rec("mms", 5)], { other: 11.8 });
   assert.deepEqual(b.lines.map((l) => l.category), ["mms"]);
 });
 
-test("the existing card keeps working when there is no breakdown", () => {
-  // Same records as the original test: Other is 1.85 with nothing to name it.
+test("a credit does not break the sum", () => {
+  const b = buildOtherBreakdown([rec("calls", 50), rec("mms", -10)], { other: 40 });
+  assert.deepEqual(b.lines.map((l) => [l.category, l.price]), [["calls", 50], ["mms", -10]]);
+  assert.equal(b.rest, 0);
+});
+
+test("the card still works when there is nothing to name", () => {
   const s = summarizeUsage([
-    rec("totalprice", 12.5), rec("sms", 8.3, "1000"), rec("sms-outbound", 7.9, "950"),
-    rec("lookups", 1.2, "120"), rec("phonenumbers", 1.15, "1"), rec("calls", 0.0),
+    rec("totalprice", 12.5), rec("sms", 8.3, "1000"),
+    rec("lookups", 1.2, "120"), rec("phonenumbers", 1.15, "1"),
   ]);
   assert.equal(s.other, 1.85);
   assert.equal(s.otherBreakdown, null);
-});
-
-test("a credit inside Other does not break the sum", () => {
-  const b = buildOtherBreakdown([rec("calls", 50), rec("credits", -10)], { other: 40, exclude });
-  assert.deepEqual(b.lines.map((l) => [l.category, l.price]), [["calls", 50], ["credits", -10]]);
-  assert.equal(b.rest, 0);
 });
