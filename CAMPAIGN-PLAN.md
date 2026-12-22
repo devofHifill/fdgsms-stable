@@ -194,6 +194,10 @@ Decided (Q9–Q11b):
 
 ## 8. Build order (each its own branch → staging → live)
 
+> **Staging was retired on 2026-12-22** (P3 in `PENDING-TASKS.md`). C1–C7 really did go through
+> it, so this heading and the tracker's "→ staging → main" notes are kept as a record. New work
+> goes branch → `main`.
+
 Same stages as the [Tracker](#tracker) at the top (C1–C7); status lives there.
 
 1. **Undelivered rules + do-not-text list + 10-in-a-row auto-pause + delivered counts.**

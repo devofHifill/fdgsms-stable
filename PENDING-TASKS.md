@@ -19,7 +19,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 |----|------|-----|--------|--------|----|
 | P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | ⬜ | | |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
-| P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
+| P3 | Retire staging | Decided 2026-12-22: branch already gone, server a month stale | 🟨 | `docs/retire-staging` | #109 |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | 🟨 | `fix/close-api-bypass-port` | #108 |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | 🟨 | `feat/delete-finished-campaign` | #106 |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
@@ -65,13 +65,47 @@ code and price, a few per minute so it never slows down sending. About 40,000 lo
 doesn't charge for reading message details. Must not re-run any campaign logic (no exclusions,
 no do-not-text listings, no auto-pause) for these old texts; it only corrects the records.
 
-### P3. Bring staging up to date with main
+### P3. Retire staging
+*Filed as "Bring staging up to date with main"; the decision changed what the task is.*
 The `staging` branch on GitHub and the staging server (fdgsms.fillforge.cloud) are many changes
 behind `main`; fixes and C1–C7 were deployed straight to live. Staging can't send/receive every
 kind of text, so live has been the test site.
 
 **Plan:** decide whether staging is still wanted. If yes: merge `main` into `staging`, redeploy
 the staging server (back it up first), and check it starts. If no: say so here and stop using it.
+
+**Decided 2026-12-22: retire it.** Recorded on branch `docs/retire-staging`.
+
+**The ticket's premise was already out of date.** There is no `staging` branch. Both
+`git ls-remote --heads origin` and the GitHub API return only `main`. It was real and heavily
+used — 19 PRs were merged into it — and the local reflog shows work on it up to 2026-11-26,
+but it has been deleted since. None of the branch deletions on 2026-12-22 touched it; those were
+all feature branches verified as merged into `main` first.
+
+**The staging server is still running.** Checked 2026-12-22: `https://fdgsms.fillforge.cloud`
+returned HTTP 200 and `/api/health` returned `{"success":true,"message":"FDGSMS API is
+running"}`. It serves a build from roughly late November, about 20 PRs (#89–#107) behind.
+
+**Nothing in this repo configures it.** No compose override, no staging env file, and no
+reference to `fillforge` or `staging` in any `.yml`, `.json`, `.js`, `.jsx` or Dockerfile — only
+in the Markdown plans. So there is nothing here to delete; the deployment lives wholly on its
+host.
+
+**Why retire rather than revive:** it has been retired in practice for a month — branch gone,
+every PR since going straight to `main`. Reviving it would re-establish a process that was
+dropped for the reason stated above: staging can't send or receive every kind of text, so live
+has been the test site. Bringing it back does not fix that, so it would be a mirror that still
+cannot test the thing most needing a test.
+
+**Still to do, and not doable from here:** stop and remove the staging deployment on its host.
+**Check what it is connected to first** — if it holds real Twilio credentials it is a month-old
+build that could send real texts unattended, and if it points at the live MongoDB rather than
+its own, that matters more. Back up its database before removing anything. Steps are in
+`DEPLOY-NOTES.md`.
+
+**Worth separating from this ticket:** there is now no safe place to test real texting. That is
+why P5 exists (a test campaign left on live) and why P6 and P13 need live checks. It is a real
+gap, but a bigger question than P3, and this server would not have closed it.
 
 ### P4. Close the API port that bypasses Traefik
 From fix #9 (login hardening): `docker-compose.yml` publishes port `5000:4000`, so the API can
