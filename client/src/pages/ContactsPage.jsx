@@ -13,6 +13,14 @@ const STATUS_OPTIONS = [
   { label: "Invalid", value: "invalid" },
 ];
 
+// P8: "imported but never put in a campaign". The server does the anti-join;
+// this only picks which set to ask for.
+const ENROLLED_OPTIONS = [
+  { label: "All contacts", value: "all" },
+  { label: "Not in any campaign", value: "no" },
+  { label: "In a campaign", value: "yes" },
+];
+
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 250, 500];
 const MAX_PAGE_SIZE = 999;
 const DEFAULT_PAGE_SIZE = 25;
@@ -76,6 +84,7 @@ export default function ContactsPage() {
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [status, setStatus] = useState("all");
+  const [enrolled, setEnrolled] = useState("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -108,7 +117,8 @@ export default function ContactsPage() {
     nextPage = 1,
     nextSearch = appliedSearch,
     nextStatus = status,
-    nextLimit = pagination.limit
+    nextLimit = pagination.limit,
+    nextEnrolled = enrolled
   ) {
     try {
       setLoading(true);
@@ -120,6 +130,7 @@ export default function ContactsPage() {
         limit: String(clampPageSize(nextLimit)),
         search: nextSearch,
         status: nextStatus,
+        enrolled: nextEnrolled,
       });
 
       const data = await apiFetch(`/contacts?${params.toString()}`);
@@ -367,6 +378,14 @@ export default function ContactsPage() {
     fetchContacts(1, appliedSearch, nextStatus, pagination.limit);
   }
 
+  function handleEnrolledChange(e) {
+    const nextEnrolled = e.target.value;
+    setEnrolled(nextEnrolled);
+    setSelectedContactIds([]);
+    // Passed explicitly: setEnrolled has not landed yet when this fires.
+    fetchContacts(1, appliedSearch, status, pagination.limit, nextEnrolled);
+  }
+
   function applyLimit(value) {
     const nextLimit = clampPageSize(value);
     setPageSizeDraft(String(nextLimit));
@@ -449,6 +468,18 @@ export default function ContactsPage() {
 
             <select value={status} onChange={handleStatusChange}>
               {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={enrolled}
+              onChange={handleEnrolledChange}
+              aria-label="Filter by campaign enrollment"
+            >
+              {ENROLLED_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -544,6 +575,7 @@ export default function ContactsPage() {
                       <th>Phone</th>
                       <th>Status</th>
                       <th>Source</th>
+                      {enrolled === "no" ? <th>Imported</th> : null}
                     </tr>
                   </thead>
 
@@ -592,11 +624,27 @@ export default function ContactsPage() {
                             </span>
                           </td>
                           <td>{contact.source || "-"}</td>
+                          {enrolled === "no" ? (
+                            <td className="contact-import-cell">
+                              <span>
+                                {contact.createdAt
+                                  ? formatDate(contact.createdAt, timeZone)
+                                  : "-"}
+                              </span>
+                              <small title={contact.uploadBatch?.originalFileName || ""}>
+                                {contact.uploadBatch?.originalFileName || "No import file"}
+                              </small>
+                            </td>
+                          ) : null}
                         </tr>
                       ))
                     ) : (
                       <tr>
-                        <td colSpan="6">No contacts found</td>
+                        <td colSpan={enrolled === "no" ? 7 : 6}>
+                          {enrolled === "no"
+                            ? "Every contact is in at least one campaign"
+                            : "No contacts found"}
+                        </td>
                       </tr>
                     )}
                   </tbody>

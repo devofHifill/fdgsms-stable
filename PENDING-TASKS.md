@@ -24,7 +24,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
-| P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
+| P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | 🟨 | `feat/contacts-not-enrolled` | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ✅ | `fix/contact-first-names` | #102 |
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ✅ | `fix/contact-first-names` | #102 |
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ✅ | `fix/inbox-date-filter` | #103 |
@@ -240,6 +240,39 @@ import date, so they can be selected and enrolled from there.
 
 **To decide:** where it lives — a filter on the Contacts page, a tab on the Upload page (there's
 already an `UploadBatch` model, so it could be per-import), or its own page.
+
+**Done 2026-12-22 (branch `feat/contacts-not-enrolled`).** `?enrolled=no` on the contacts
+endpoint, and a third dropdown on the Contacts page: *All contacts / Not in any campaign / In a
+campaign*.
+
+**The "where does it live" question answered itself.** The Contacts page already has row
+selection, a campaign picker and an *Enroll Selected* button. So the ticket's "selected and
+enrolled from there" needed no new code at all — only a way to narrow the list. A tab on the
+Upload page or a page of its own would have meant rebuilding all of that.
+
+There is no flag on a contact saying whether it is in a campaign, so this is an anti-join
+against `enrollments`, where live holds ~56,700 rows. Three things in
+`utils/contactEnrollmentFilter.js` keep that honest, each with a test:
+- the correlated lookup stops at the first hit (`$limit 1`) instead of pulling every enrollment
+  a contact has; `Enrollment.contactId` is already indexed;
+- the upload-batch lookup runs *after* `$skip`/`$limit`, so it joins one page rather than the
+  whole collection;
+- rows and the count come from one `$facet`, so the anti-join is paid for once per request.
+
+`enrolled=all` keeps the original `find` + `countDocuments` path untouched, so the common case
+gains nothing to go wrong. A value that is not all/yes/no is refused with a 400 rather than
+quietly falling back to "all", which would look like a broken filter.
+
+The *Imported* column (date plus the upload file name) shows only in the not-enrolled view,
+where the ticket asked for it, so the default table does not get wider — P19 was about overflow.
+
+Tested: 17 unit tests on the pipeline shape (204 server tests pass), lint unchanged, build
+clean. Against the real database, 14 checks: the right contacts in each set, batch name and
+import date joined on, a contact with no batch handled, the helper field not leaked, `total` and
+paging following the filter, combining with search and status, soft-deleted contacts excluded,
+and a contact leaving the list once enrolled. In the browser the list went 3 → 1 with the column
+appearing, back to 3 with it gone, no sideways scroll, and selecting a row from the filtered
+view brought up the existing enroll bar with the campaign picker working.
 
 ### P9. Edit a contact's first name
 A first name that came in wrong from a spreadsheet can't be corrected afterwards, and campaign
