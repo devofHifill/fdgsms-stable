@@ -19,7 +19,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 |----|------|-----|--------|--------|----|
 | P1 | Break down "Other" Twilio spend | Live check 2026-12-22 showed the first version fell back; rebuilt | ✅ | `feat/spend-breakdown` | #110, #113 |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
-| P3 | Retire staging | Decided 2026-12-22: branch already gone, server a month stale | 🟨 | `docs/retire-staging` | #109 |
+| P3 | Retire staging | Shut down 2026-12-22; backed up first, neighbours verified unharmed | ✅ | `docs/retire-staging` | #109, #115 |
 | P4 | Close the API port that bypasses Traefik | Deployed 2026-12-22; both ports verified closed from outside | ✅ | `fix/close-api-bypass-port` | #108, #111 |
 | P5 | Delete the live test campaign | Unblocked 2026-12-22: verified deletable, waiting on one click | 🟨 | `feat/delete-finished-campaign` | #106 |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 19 / 23 done
+**Progress:** 20 / 23 done
 
 ## Details
 
@@ -182,6 +182,37 @@ its own, that matters more. Back up its database before removing anything. Steps
 **Worth separating from this ticket:** there is now no safe place to test real texting. That is
 why P5 exists (a test campaign left on live) and why P6 and P13 need live checks. It is a real
 gap, but a bigger question than P3, and this server would not have closed it.
+
+**Shut down 2026-12-22 (#115).** The staging deployment is stopped, its containers removed and
+the domain no longer serves. Three things found on the way in were worth more than the shutdown:
+
+**It was on the same box as other production systems.** `fdgsms.fillforge.cloud` resolves to
+**187.127.186.115** — the FDG Demo Platform *production* host, which also runs artweel and
+continuum behind a shared Traefik. So this was never an isolated server to switch off. Scoping
+mattered: only the three `fdgsms-*` containers in `/home/ubuntu/fdg-sms/fdgsms-stable` were
+touched, and all 13 neighbours were confirmed still running afterwards, with
+`www.`/`admin.filldesigngroup.site` still answering 200.
+
+**It shared production's Twilio account.** The account SID hashes to the same value on both hosts,
+so staging could spend the live balance and send from the live numbers. It had **2 campaigns still
+marked active** — but 0 active enrollments, and its last message was **28 July 2026**, so nothing
+had actually been sent for five months. A latent risk rather than a realised one: anyone enrolling
+a contact there would have sent real texts on the production account.
+
+**It still had the port exposure that P4 fixed.** `:5000` and `:5175` were published on every
+interface there, as production's were before #108 and #111. Moot now it is off.
+
+**How it was taken down, in case it needs reversing:** `mongodump` first — 9.6K archive at
+`/home/ubuntu/fdg-sms/fdgsms-stable/staging-retired-2026-12-22-1452.archive.gz`, restore-tested
+into a scratch database (109 documents; 6 contacts, 2 campaigns, 5 enrollments, 18 messages, all
+matching). Then `docker compose stop`, then `docker compose down` **without** `-v`. Checked before
+running it that `n8n_default` is declared `external: true`, so the shared network could not be
+removed — 6 other containers depend on it.
+
+**What is left on that box, deliberately:** the `fdgsms-stable_mongo_data` volume, the backup
+archive, the project directory and the two images. Nothing irreversible was done to the data. To
+finish the cleanup: `docker compose down -v` in that directory, then remove the images — that
+destroys the database, so take the archive off the box first.
 
 ### P4. Close the API port that bypasses Traefik
 From fix #9 (login hardening): `docker-compose.yml` publishes port `5000:4000`, so the API can
