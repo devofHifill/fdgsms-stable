@@ -20,7 +20,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | ⬜ | | |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
-| P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
+| P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | 🟨 | `fix/close-api-bypass-port` | #108 |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | 🟨 | `feat/delete-finished-campaign` | #106 |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
@@ -80,6 +80,37 @@ limits can be dodged (the overall login cap still holds).
 
 **Plan:** remove the published port or bind it to `127.0.0.1:5000:4000`, after checking
 nothing outside the server uses port 5000. Then redeploy live and check the site and webhooks.
+
+**Changed 2026-12-22 (branch `fix/close-api-bypass-port`); still needs the redeploy.**
+
+`5000:4000` became `127.0.0.1:5000:4000`, the same form `mongodb` already uses.
+
+**Why it mattered:** published on every interface, `http://82.25.109.223:5000` reached the API
+around Traefik. The app runs with `app.set("trust proxy", 1)`, so a direct caller could set its
+own `X-Forwarded-For` and be treated as any IP — dodging the per-IP login limit from fix #9.
+The global cap (50 attempts / 15 min) still held, so this weakened the limit rather than
+removing it, which is why it was a follow-up and not urgent.
+
+**Two things confirmed before changing it, both of which make this safe:**
+- **Traefik does not use the published port.** It reaches the container over the shared
+  `n8n_default` network on port 4000 (`loadbalancer.server.port=4000`), so routing is
+  untouched. `curl localhost:5000` still works on the box.
+- **Twilio cannot have been using it.** `getStatusCallbackUrl()` returns "" for any base that
+  is not `https://`, so callbacks always went through the domain.
+
+Verified locally with `docker compose config`: `server` now resolves to `host_ip: 127.0.0.1`,
+matching `mongodb`. The file still parses (`docker compose config -q`, exit 0) and CRLF endings
+are intact.
+
+**What I could not check, and the user must, before redeploying:** whether anything outside the
+box calls `:5000` today — realistically an n8n workflow pointed at the IP:port rather than at
+`http://fdgsms-server:4000`. Commands for that, and the after-deploy checks, are in
+`DEPLOY-NOTES.md`.
+
+**Left alone deliberately:** the `client` service is still `5175:3000` on every interface. Same
+pattern, lower risk (static files, nothing to authenticate), and fix #15 found that address
+serves the app but cannot reach an API, so it is a broken mirror. Out of P4's scope; one line
+if wanted.
 
 ### P5. Delete the live test campaign
 "C1 delivery test (delete after)" (id `6b095806304a26d941db3168`) was made on live for the C1
