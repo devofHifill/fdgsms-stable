@@ -3,6 +3,11 @@
 Created 2026-11-10 from the code review. One fix at a time, each on its own branch,
 merged to `staging` → tested on the staging site → promoted to `main`.
 
+> **The staging step no longer applies.** Staging was retired on 2026-12-22 (P3 in
+> `PENDING-TASKS.md`): the branch is gone and work goes branch → `main`. The `🧪 On staging`
+> status below, and the "→ staging → main" notes in the table, are a record of how these fixes
+> were actually shipped — they are history, not the current process.
+
 **Status key:** ⬜ To do · 🟨 In progress · 🟦 In review (PR open) · 🧪 On staging, testing · ✅ Done (on main) · ⏸ Waiting on a decision
 
 ## Tracker
