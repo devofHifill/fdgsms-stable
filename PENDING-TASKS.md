@@ -195,7 +195,7 @@ box calls `:5000` today — realistically an n8n workflow pointed at the IP:port
 `DEPLOY-NOTES.md`.
 
 **The client port, left alone at the time, was closed afterwards** on branch
-`fix/close-client-bypass-port`. `client` was `5175:3000` on every interface — the same pattern,
+`fix/close-client-bypass-port` (#111). `client` was `5175:3000` on every interface — the same pattern,
 lower risk (static files, nothing to authenticate), and fix #15 found that address serves the app
 but cannot reach an API, so it was a broken mirror rather than a working way in. It was out of
 P4's scope, and it stayed out: it went in as its own change. The reason for doing it then rather
