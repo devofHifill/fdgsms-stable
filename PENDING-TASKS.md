@@ -23,7 +23,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ⬜ | | |
-| P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ⬜ | | |
+| P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | 🟨 | `fix/enrollments-filter-search` | |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ⬜ | | |
@@ -121,6 +121,33 @@ and no search either, so finding one contact's enrollment means paging 25 at a t
 - **Search by contact** — needs the API too. The list endpoint has no search parameter, so add
   one that matches name, phone or email on the joined contact, then a search box on the page.
   Of the two this is the one that's actually missing; the filter is just unexposed.
+
+**Done 2026-12-22 (branch `fix/enrollments-filter-search`).** Both halves, as planned. The
+filter was indeed already there and only unexposed; the search is new on the API.
+
+Three things the plan did not say, decided while building:
+- **A search that matches nobody must match nothing.** The filter rules live in
+  `services/enrollmentListQuery.js` as pure functions, and the contactId clause is set even when
+  the id list is empty. Setting it only when ids were found is the natural shortcut and it turns
+  "nobody by that name" into all 56,711 rows. There is a test named after it.
+- **The contact match is capped at 5,000** and the response says when the cap was hit, so a
+  partial answer is never shown as a complete one. A search matching more contacts than that is
+  browsing, and an unbounded `$in` of ObjectIds is a query megabytes wide.
+- **An unknown `?status=` is ignored** rather than passed to Mongo, where it returns an empty
+  page that reads as real data. `filters.status` echoes what was actually applied.
+
+The search deliberately does **not** exclude soft-deleted contacts: the unfiltered list shows
+their rows (a campaign Stop soft-deletes), so excluding them would fail to find a row that is
+plainly visible when you scroll to it.
+
+Client: 400ms debounce, and a request counter that discards out-of-order responses. Two CSS
+rules are scoped to outrank `.chat-panel button` and `.chat-panel input[type="search"]`, which
+reach every page body through `<main class="chat-panel">` — the same mechanism that swallowed
+`.ctx-toggle` (P19) and `.chat-back` (P22). A fixed 240px search box also pushed the header 72px
+off a 375px screen; it now shrinks instead.
+
+**Not covered:** only 5 enrollments and 3 contacts exist locally, so the cap and the paging
+interaction with a filter are tested by unit test and reasoning, not observed at scale.
 
 ### P8. "Imported but not enrolled" view
 After an import there's no way to see which contacts never ended up in a campaign — they're mixed

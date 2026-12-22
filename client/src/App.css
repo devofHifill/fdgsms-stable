@@ -420,6 +420,13 @@ p.status-success {
   background: var(--success-tint); color: var(--success);
   padding: 10px 14px; border-radius: var(--r-sm); margin: 0 0 var(--s4);
 }
+/* A sentence, not a pill: .status-warn on its own is only a tint + colour, so
+   a paragraph needs the padding here. `p.` outranks the single-class rule. */
+p.status-warn {
+  background: var(--warn-tint); color: var(--warn);
+  padding: 10px 14px; border-radius: var(--r-sm); margin: 0 0 var(--s4);
+  text-transform: none;
+}
 
 /* ---------------------------------------------------------
    11. Two-column work layouts
@@ -555,8 +562,39 @@ p.status-success {
    13. Logs specifics
    --------------------------------------------------------- */
 .logs-header, .enrollments-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); }
-.enrollments-header-actions { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.enrollments-header-actions { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; min-width: 0; }
 .enrollments-header-actions select { width: auto; }
+
+/* Enrollments search (P7).
+   Both rules below are deliberately specific enough to win:
+   - `.chat-panel input[type="search"]` sets width:100%, and every page body is
+     inside <main class="chat-panel">, so matching its (0,2,1) is what keeps the
+     box from filling the header row.
+   - `.chat-panel button` (0,1,1) would otherwise give the clear control the full
+     10px/16px bordered button treatment inside the input, the same way it once
+     swallowed .ctx-toggle and .chat-back. Two classes outrank it. */
+/* 240px when there is room, narrower when there is not. A fixed width here
+   pushed the header 72px past a 375px screen, where nothing scrolls sideways
+   and the Refresh button was simply cut off. An input also refuses to shrink
+   below its intrinsic size unless min-width says otherwise. */
+.enrollments-search {
+  position: relative; display: flex; align-items: center;
+  flex: 0 1 240px; min-width: 110px;
+}
+.enrollments-search input[type="search"] {
+  width: 100%; min-width: 0; padding-right: 32px;
+  /* The browser's own clear affordance would sit under ours. */
+  appearance: none; -webkit-appearance: none;
+}
+.enrollments-search input[type="search"]::-webkit-search-cancel-button { display: none; }
+.enrollments-search .enrollments-search-clear {
+  position: absolute; right: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0;
+  background: none; border: none; border-radius: var(--r-pill);
+  color: var(--dim); font-size: 17px; line-height: 1; cursor: pointer;
+}
+.enrollments-search .enrollments-search-clear:hover { background: var(--hover); color: var(--text); }
 .logs-header-actions { display: flex; align-items: center; gap: var(--s3); }
 .logs-refreshing { font-size: 12px; color: var(--muted); }
 .logs-toolbar {

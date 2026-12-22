@@ -23,6 +23,11 @@ import {
   findDoNotTextMany,
   describeListing,
 } from "../services/doNotTextService.js";
+import {
+  buildEnrollmentQuery,
+  contactSearchFilter,
+  CONTACT_MATCH_CAP,
+} from "../services/enrollmentListQuery.js";
 
 function getSortedSteps(campaign) {
   return [...(campaign?.steps || [])].sort(
@@ -322,11 +327,29 @@ export async function getEnrollments(req, res) {
     const skip = (page - 1) * limit;
 
     const status = String(req.query.status || "").trim();
+    const search = String(req.query.search || "").trim();
 
-    const query = {};
-    if (status && status !== "all") {
-      query.status = status;
+    // P7: search matches the joined contact, so the contact ids come first and
+    // the enrollment query filters on them. Capped, because an unbounded $in
+    // over tens of thousands of ids is a query megabytes wide; `truncated`
+    // tells the page it is looking at a partial answer.
+    const contactFilter = contactSearchFilter(search);
+    let contactIds = [];
+    let searchTruncated = false;
+
+    if (contactFilter) {
+      const matches = await Contact.find(contactFilter)
+        .select("_id")
+        .limit(CONTACT_MATCH_CAP + 1)
+        .lean();
+
+      searchTruncated = matches.length > CONTACT_MATCH_CAP;
+      contactIds = matches
+        .slice(0, CONTACT_MATCH_CAP)
+        .map((contact) => contact._id);
     }
+
+    const query = buildEnrollmentQuery({ status, search, contactIds });
 
     // Status counts are computed across ALL enrollments (ignoring the current
     // filter/page) so the summary stat cards stay accurate regardless of paging.
@@ -365,7 +388,10 @@ export async function getEnrollments(req, res) {
       },
       stats,
       filters: {
-        status: status || "all",
+        status: query.status || "all",
+        search,
+        searchTruncated,
+        searchCap: CONTACT_MATCH_CAP,
       },
     });
   } catch (error) {
