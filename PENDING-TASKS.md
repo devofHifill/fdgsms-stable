@@ -20,7 +20,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | ⬜ | | |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
-| P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | 🟨 | `fix/close-api-bypass-port` | |
+| P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | 🟨 | `fix/close-api-bypass-port` | #108 |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | 🟨 | `feat/delete-finished-campaign` | #106 |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
