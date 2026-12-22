@@ -27,13 +27,13 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ✅ | `fix/contact-first-names` | #102 |
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ✅ | `fix/contact-first-names` | #102 |
-| P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | 🟨 | `fix/inbox-date-filter` | |
+| P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ✅ | `fix/inbox-date-filter` | #103 |
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ✅ | `fix/campaign-finishing` | #99 |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ✅ | `fix/report-delivered-per-step` | #100 |
 | P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
-| P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | 🟨 | `docs/env-admin-comment` | |
+| P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ✅ | `docs/env-admin-comment` | #104 |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ✅ | `fix/dashboard-counts` | #90 |
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ✅ | `fix/layout-overflow-and-icons` | #91 |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ✅ | `fix/inbox-dates-and-statuses` | #92 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 13 / 23 done
+**Progress:** 15 / 23 done
 
 ## Details
 
