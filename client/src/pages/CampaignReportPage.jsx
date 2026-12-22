@@ -272,14 +272,23 @@ export default function CampaignReportPage() {
                   <thead>
                     <tr>
                       <th>Day</th><th>Sent</th><th>Delivered</th><th>Undelivered</th><th>Waiting / no report</th>
-                      <th>Step 1 delivered</th><th>Cost</th>
+                      {/* P15: one column per step the campaign actually has,
+                          rather than a hardcoded step 1. */}
+                      {r.steps.map((s) => (
+                        <th key={s.stepNumber}>Step {s.stepNumber} delivered</th>
+                      ))}
+                      <th>Cost</th>
                     </tr>
                   </thead>
                   <tbody>
                     {[...r.perDay].reverse().map((d) => (
                       <tr key={d.day}>
                         <td>{shortDay(d.day)}</td><td>{d.sent}</td><td>{d.delivered}</td><td>{d.undelivered}</td>
-                        <td>{d.waiting + d.noReport}</td><td>{d.step1Delivered}</td><td>{money(d.cost, r.cost.unit)}</td>
+                        <td>{d.waiting + d.noReport}</td>
+                        {r.steps.map((s) => (
+                          <td key={s.stepNumber}>{d.deliveredByStep?.[s.stepNumber] ?? 0}</td>
+                        ))}
+                        <td>{money(d.cost, r.cost.unit)}</td>
                       </tr>
                     ))}
                   </tbody>

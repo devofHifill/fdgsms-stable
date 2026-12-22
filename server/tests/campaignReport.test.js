@@ -8,6 +8,8 @@ import {
   nthSendingDay,
   lastStepAfter,
   estimateFinish,
+  buildPerDay,
+  REPORT_OUTCOMES,
 } from "../utils/campaignReport.js";
 import { parseTwilioPrice } from "../services/messagePriceService.js";
 
@@ -88,4 +90,120 @@ test("Twilio prices are stored as positive amounts", () => {
   assert.equal(parseTwilioPrice(null), null);
   assert.equal(parseTwilioPrice(""), null);
   assert.equal(parseTwilioPrice("abc"), null);
+});
+
+// ---- P15: delivered per step in the "Per day" table
+
+const DAYS = ["2026-12-20", "2026-12-21", "2026-12-22"];
+const row = (day, outcome, step, count, cost = 0) => ({
+  _id: { day, outcome, step },
+  count,
+  cost,
+});
+
+test("per day: every day in the range is present, empty ones as zero", () => {
+  const perDay = buildPerDay({ dayKeys: DAYS, rows: [], stepNumbers: [1, 2], firstStep: 1 });
+  assert.deepEqual(perDay.map((d) => d.day), DAYS);
+  for (const d of perDay) {
+    assert.equal(d.sent, 0);
+    assert.deepEqual(d.deliveredByStep, { 1: 0, 2: 0 });
+  }
+});
+
+test("per day: delivered is broken out for every step, not just the first", () => {
+  const perDay = buildPerDay({
+    dayKeys: DAYS,
+    rows: [
+      row("2026-12-21", "delivered", 1, 5),
+      row("2026-12-21", "delivered", 2, 3),
+      row("2026-12-21", "delivered", 3, 1),
+    ],
+    stepNumbers: [1, 2, 3],
+    firstStep: 1,
+  });
+  const d = perDay.find((x) => x.day === "2026-12-21");
+  assert.deepEqual(d.deliveredByStep, { 1: 5, 2: 3, 3: 1 });
+  assert.equal(d.delivered, 9);
+  assert.equal(d.sent, 9);
+});
+
+test("per day: totals are the same as grouping by day alone", () => {
+  // Adding the step to the group key splits each day into more rows; the day
+  // columns must still add up to what they were before.
+  const rows = [
+    row("2026-12-20", "delivered", 1, 4, 0.08),
+    row("2026-12-20", "delivered", 2, 2, 0.04),
+    row("2026-12-20", "undelivered", 1, 1, 0.02),
+    row("2026-12-20", "waiting", 2, 3, 0.06),
+    row("2026-12-20", "noReport", 1, 2, 0.04),
+  ];
+  const [d] = buildPerDay({ dayKeys: ["2026-12-20"], rows, stepNumbers: [1, 2], firstStep: 1 });
+  assert.equal(d.sent, 12);
+  assert.equal(d.delivered, 6);
+  assert.equal(d.undelivered, 1);
+  assert.equal(d.waiting, 3);
+  assert.equal(d.noReport, 2);
+  assert.ok(Math.abs(d.cost - 0.24) < 1e-9);
+});
+
+test("per day: only delivered texts count towards a step's column", () => {
+  const perDay = buildPerDay({
+    dayKeys: ["2026-12-20"],
+    rows: [
+      row("2026-12-20", "undelivered", 2, 7),
+      row("2026-12-20", "waiting", 2, 4),
+      row("2026-12-20", "noReport", 2, 2),
+      row("2026-12-20", "delivered", 2, 1),
+    ],
+    stepNumbers: [1, 2],
+    firstStep: 1,
+  });
+  assert.deepEqual(perDay[0].deliveredByStep, { 1: 0, 2: 1 });
+});
+
+test("per day: step1Delivered follows the campaign's first step, not the number 1", () => {
+  // A campaign whose steps start at 2 (step 1 removed) still has a first step.
+  const perDay = buildPerDay({
+    dayKeys: ["2026-12-20"],
+    rows: [row("2026-12-20", "delivered", 2, 6), row("2026-12-20", "delivered", 3, 2)],
+    stepNumbers: [2, 3],
+    firstStep: 2,
+  });
+  assert.equal(perDay[0].step1Delivered, 6);
+});
+
+test("per day: a step with texts but no longer on the campaign still shows", () => {
+  // stepNumbers comes from the report's step rows, which include orphans; even
+  // if one were missed, its deliveries must not vanish.
+  const perDay = buildPerDay({
+    dayKeys: ["2026-12-20"],
+    rows: [row("2026-12-20", "delivered", 9, 3)],
+    stepNumbers: [1],
+    firstStep: 1,
+  });
+  assert.deepEqual(perDay[0].deliveredByStep, { 1: 0, 9: 3 });
+  assert.equal(perDay[0].delivered, 3);
+});
+
+test("per day: days outside the range are ignored", () => {
+  const perDay = buildPerDay({
+    dayKeys: DAYS,
+    rows: [row("2020-01-01", "delivered", 1, 99)],
+    stepNumbers: [1],
+    firstStep: 1,
+  });
+  assert.equal(perDay.reduce((n, d) => n + d.sent, 0), 0);
+});
+
+test("per day: an outcome the pipeline does not produce is not added as a column", () => {
+  const perDay = buildPerDay({
+    dayKeys: ["2026-12-20"],
+    rows: [row("2026-12-20", "surprise", 1, 5)],
+    stepNumbers: [1],
+    firstStep: 1,
+  });
+  const d = perDay[0];
+  assert.equal(d.sent, 5); // still counted as sent
+  assert.equal(d.surprise, undefined);
+  for (const key of REPORT_OUTCOMES) assert.equal(d[key], 0, key);
 });

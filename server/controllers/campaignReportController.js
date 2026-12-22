@@ -13,7 +13,7 @@ import { describeTwilioError } from "../utils/twilioErrors.js";
 import { effectiveGapMs, textsPerDay } from "../utils/campaignGap.js";
 import { computeEndsAt, ALL_DAYS } from "../utils/campaignSchedule.js";
 import { startOfDayInTimeZone, dayOfWeekInTimeZone } from "../utils/timezone.js";
-import { windowHours, lastDayKeys, estimateFinish } from "../utils/campaignReport.js";
+import { windowHours, lastDayKeys, estimateFinish, buildPerDay } from "../utils/campaignReport.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_DAYS = 7;
@@ -105,12 +105,12 @@ export async function getCampaignReport(req, res) {
           },
         },
         {
+          // P15: grouped by step as well, so delivered can be broken out for
+          // every step rather than only the first. The day totals are summed
+          // back across steps below, so they are unchanged.
           $group: {
-            _id: { day: "$day", outcome: "$outcome" },
+            _id: { day: "$day", outcome: "$outcome", step: "$stepNumber" },
             count: { $sum: 1 },
-            step1Delivered: {
-              $sum: { $cond: [{ $and: [{ $eq: ["$stepNumber", firstStep] }, { $eq: ["$outcome", "delivered"] }] }, 1, 0] },
-            },
             cost: { $sum: { $ifNull: ["$price", 0] } },
           },
         },
@@ -177,16 +177,19 @@ export async function getCampaignReport(req, res) {
       });
 
     // ---- per day (every day shown, empty ones as zero)
-    const dayMap = new Map(lastDayKeys(now, days, tz).map((k) => [k, { day: k, ...blank(), step1Delivered: 0 }]));
-    for (const row of dayAgg) {
-      const d = dayMap.get(row._id.day);
-      if (!d) continue;
-      d.sent += row.count;
-      d[row._id.outcome] += row.count;
-      d.step1Delivered += row.step1Delivered;
-      d.cost += row.cost;
-    }
-    const perDay = [...dayMap.values()].map(({ priced, ...d }) => ({ ...d, cost: round(d.cost) }));
+    // P15: deliveredByStep carries a zero for every step in the report, so a
+    // day with no sends still lines up with the columns. Steps come from
+    // stepRows rather than the campaign, so a step that was removed from the
+    // campaign but still has texts is not silently dropped from the table.
+    // step1Delivered is kept as its own field: the Campaigns page's daily
+    // target is counted in step-1 deliveries, and that is C3 logic rather
+    // than a report column.
+    const perDay = buildPerDay({
+      dayKeys: lastDayKeys(now, days, tz),
+      rows: dayAgg,
+      stepNumbers: stepRows.map((s) => s.stepNumber),
+      firstStep,
+    }).map((d) => ({ ...d, cost: round(d.cost) }));
 
     // ---- errors
     const failedTotal = totals.undelivered;
