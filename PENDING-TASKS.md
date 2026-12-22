@@ -22,7 +22,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
-| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | 🟨 | `fix/inbox-links` | Both halves built; UI check pending |
+| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ⬜ | | |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
@@ -179,9 +179,16 @@ right headers and streams the bytes, a bad id / missing index / negative index a
 non-Twilio URL planted in the record is refused without any fetch happening, and an SVG is forced
 to download. All test data was deleted afterwards.
 
-**Not verified locally:** the real Twilio fetch, since there are no credentials here and no real
-MMS to receive — the proxy was exercised with a stubbed response. Worth one check on the live
-site with an actual picture text.
+Checked in the browser too, and it caught what the server-side tests could not: the component
+asked for `/api/api/messages/...`. `VITE_API_URL` already ends in `/api`, and every other call
+omits it. Fixed; the request now reaches the route and comes back 503 "Twilio is not configured",
+which is right for this machine — the credentials here are blank on purpose.
+
+**Not verified locally:** the picture actually rendering, since that needs real Twilio credentials
+and a real MMS, neither of which exists here. Everything either side of it is covered — the server
+streams the right bytes and headers, and the client reaches the route and handles failure — so
+what is untested is the Twilio fetch itself. Worth one check on the live site with an actual
+picture text.
 
 
 ### P7. Finding things on the Enrollments page — status filter and search

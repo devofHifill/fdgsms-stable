@@ -20,7 +20,7 @@ function MediaItem({ messageId, index, item }) {
     let revoked = false;
     let objectUrl = "";
 
-    apiFetchBlob(`/api/messages/${messageId}/media/${index}`)
+    apiFetchBlob(`/messages/${messageId}/media/${index}`)
       .then((blob) => {
         if (revoked) return;
         objectUrl = URL.createObjectURL(blob);
