@@ -17,6 +17,8 @@ import mongoose from "mongoose";
 import Contact from "../models/Contact.js";
 import { escapeRegex } from "../utils/regex.js";
 import { findDoNotText, removeFromDoNotText } from "../services/doNotTextService.js";
+import { applyNameEdit } from "../utils/contactNames.js";
+import { createSystemLog } from "../services/systemLogService.js";
 
 export async function getContacts(req, res) {
   try {
@@ -189,5 +191,78 @@ export async function removeContactFromDoNotText(req, res) {
   } catch (error) {
     console.error("removeContactFromDoNotText error:", error);
     return res.status(500).json({ message: "Failed to update the do-not-text list" });
+  }
+}
+// P9: correct a name that came in wrong from a spreadsheet. Campaign steps
+// greet the contact by firstName, so until now a bad import meant every
+// remaining step went out with the wrong name and no way to fix it.
+export async function updateContactName(req, res) {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid contact id" });
+    }
+
+    const patch = {};
+    for (const field of ["firstName", "lastName", "fullName"]) {
+      if (field in req.body) {
+        if (typeof req.body[field] !== "string") {
+          return res.status(400).json({ message: `${field} must be text` });
+        }
+        if (req.body[field].length > 200) {
+          return res.status(400).json({ message: `${field} is too long` });
+        }
+        patch[field] = req.body[field];
+      }
+    }
+
+    if (!Object.keys(patch).length) {
+      return res.status(400).json({ message: "Nothing to change" });
+    }
+
+    const contact = await Contact.findOne({ _id: id, isDeleted: false }).lean();
+    if (!contact) {
+      return res.status(404).json({ message: "Contact not found" });
+    }
+
+    const next = applyNameEdit(contact, patch);
+
+    // A contact with no name at all would send "Hi ," so the first name has
+    // to survive the edit.
+    if (!next.firstName && !next.fullName) {
+      return res.status(400).json({ message: "A contact needs a first name or a full name" });
+    }
+
+    const changed = ["firstName", "lastName", "fullName"].filter(
+      (f) => (contact[f] || "") !== next[f]
+    );
+
+    if (!changed.length) {
+      return res.status(200).json({ contact, changed: [] });
+    }
+
+    const updated = await Contact.findByIdAndUpdate(
+      id,
+      { $set: next },
+      { new: true, runValidators: true }
+    ).lean();
+
+    await createSystemLog({
+      level: "info",
+      category: "contact",
+      event: "contact_name_edited",
+      message: `Contact name edited: ${changed.join(", ")}`,
+      contactId: contact._id,
+      metadata: {
+        changed,
+        before: { firstName: contact.firstName, lastName: contact.lastName, fullName: contact.fullName },
+        after: { firstName: next.firstName, lastName: next.lastName, fullName: next.fullName },
+      },
+    });
+
+    return res.status(200).json({ contact: updated, changed });
+  } catch (error) {
+    console.error("updateContactName error:", error);
+    return res.status(500).json({ message: "Failed to update the contact" });
   }
 }

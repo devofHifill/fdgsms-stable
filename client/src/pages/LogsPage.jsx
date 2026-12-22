@@ -20,6 +20,7 @@ const CATEGORY_OPTIONS = [
   { label: "AI", value: "ai" },
   { label: "Auth", value: "auth" },
   { label: "API", value: "api" },
+  { label: "Contact", value: "contact" },
   { label: "System", value: "system" },
 ];
 

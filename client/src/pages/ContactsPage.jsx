@@ -81,6 +81,10 @@ export default function ContactsPage() {
   const [success, setSuccess] = useState("");
 
   const [selectedContact, setSelectedContact] = useState(null);
+  // P9: editing the name a contact is greeted by in texts.
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState({ firstName: "", lastName: "", fullName: "" });
+  const [savingName, setSavingName] = useState(false);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [removingDnt, setRemovingDnt] = useState(false);
 
@@ -153,6 +157,40 @@ export default function ContactsPage() {
       setError(err.message || "Failed to update the do-not-text list");
     } finally {
       setRemovingDnt(false);
+    }
+  }
+
+  function startEditingName() {
+    setNameDraft({
+      firstName: selectedContact.firstName || "",
+      lastName: selectedContact.lastName || "",
+      fullName: selectedContact.fullName || "",
+    });
+    setEditingName(true);
+    setError("");
+    setSuccess("");
+  }
+
+  async function handleSaveName() {
+    try {
+      setSavingName(true);
+      setError("");
+      const data = await apiFetch(`/contacts/${selectedContact._id}/name`, {
+        method: "PATCH",
+        body: JSON.stringify(nameDraft),
+      });
+      setSelectedContact(data.contact);
+      setEditingName(false);
+      // Refresh first: fetchContacts clears the success message, and called
+      // with no page it would send the user back to page 1.
+      await fetchContacts(pagination.page);
+      setSuccess(
+        data.changed?.length ? "Name updated" : "No change — the name was already that"
+      );
+    } catch (err) {
+      setError(err.message || "Failed to update the name");
+    } finally {
+      setSavingName(false);
     }
   }
 
@@ -594,12 +632,92 @@ export default function ContactsPage() {
               <p>Loading details...</p>
             ) : selectedContact ? (
               <>
-                <h2>Contact Details</h2>
+                <div className="detail-head">
+                  <h2>Contact Details</h2>
+                  {!editingName ? (
+                    <button type="button" className="link-btn" onClick={startEditingName}>
+                      Edit name
+                    </button>
+                  ) : null}
+                </div>
+
+                {editingName ? (
+                  <div className="name-editor">
+                    <label>
+                      First name
+                      <input
+                        type="text"
+                        value={nameDraft.firstName}
+                        maxLength={200}
+                        onChange={(e) =>
+                          setNameDraft((d) => ({ ...d, firstName: e.target.value }))
+                        }
+                      />
+                    </label>
+
+                    <label>
+                      Last name
+                      <input
+                        type="text"
+                        value={nameDraft.lastName}
+                        maxLength={200}
+                        onChange={(e) =>
+                          setNameDraft((d) => ({ ...d, lastName: e.target.value }))
+                        }
+                      />
+                    </label>
+
+                    <label>
+                      Full name
+                      <input
+                        type="text"
+                        value={nameDraft.fullName}
+                        maxLength={200}
+                        onChange={(e) =>
+                          setNameDraft((d) => ({ ...d, fullName: e.target.value }))
+                        }
+                      />
+                    </label>
+
+                    <p className="field-note">
+                      Texts greet this contact by their first name. The full name is kept
+                      separately, so a name like &quot;Mary Ann Fletcher&quot; stays whole here
+                      while texts say &quot;Mary&quot;.
+                    </p>
+
+                    <div className="name-editor-actions">
+                      <button type="button" onClick={handleSaveName} disabled={savingName}>
+                        {savingName ? "Saving..." : "Save name"}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => setEditingName(false)}
+                        disabled={savingName}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="detail-grid">
                   <div>
                     <strong>Full Name</strong>
                     <p>{selectedContact.fullName || "-"}</p>
+                  </div>
+
+                  <div>
+                    <strong>First Name</strong>
+                    <p>
+                      {selectedContact.firstName || "-"}
+                      <span className="field-note"> — used in texts</span>
+                    </p>
+                  </div>
+
+                  <div>
+                    <strong>Last Name</strong>
+                    <p>{selectedContact.lastName || "-"}</p>
                   </div>
 
                   <div>

@@ -25,8 +25,8 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
-| P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
-| P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ⬜ | | |
+| P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | 🟨 | `fix/contact-first-names` | |
+| P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | 🟨 | `fix/contact-first-names` | |
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ✅ | `fix/campaign-finishing` | #99 |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
@@ -261,6 +261,59 @@ split on whitespace), keeping the rest for the full name.
 **To decide:** new imports only, or also a one-time pass over the contacts already in the
 database. A backfill would change names on contacts that are mid-campaign, so later steps would
 start using the corrected name — fine, but worth saying out loud.
+
+**Both done 2026-12-22 (branch `fix/contact-first-names`).** P9 and P10 are the same concern —
+the name a real person is greeted by in a text — and they share the full-name rule, so they were
+done together rather than written twice.
+
+`utils/contactNames.js` holds both rules.
+
+**P10, on import.** "Mary Ann Fletcher" in the first-name column now gives `firstName` "Mary" with
+`fullName` "Mary Ann Fletcher", so nothing is lost. A mapped full-name column still wins, exactly
+as before. Applied in **both** the preview and the commit step, not just the preview: the commit
+step's rows come back from the client rather than from the batch we stored, so the preview's
+version of them is not guaranteed. That makes idempotency a requirement, and there is a test for
+it — a second pass must not shorten the full name to its first word.
+
+**P9, on edit.** There was no update endpoint for a contact at all, only get, bulk-tags and
+remove-from-do-not-text, so this is a new `PATCH /api/contacts/:id/name` plus an editor in the
+Contacts detail card. The card also now shows First name and Last name; it only ever showed Full
+Name, which is not the field the texts use.
+
+**Answering the two open questions:**
+- *Should the last name and full name be editable too?* Yes, all three — but `fullName` is
+  recomputed from first + last **only when it was derived from them in the first place**. After
+  P10 most contacts deliberately have a `fullName` longer than first + last, and recomputing on
+  every edit would quietly destroy it. Changing "Mary" to "Marie" leaves "Mary Ann Fletcher"
+  standing; the full name can still be edited directly.
+- *Does an edit apply the first-word rule?* No. Someone typing "Mary Ann" by hand means it. That
+  rule is for spreadsheets.
+
+**One thing found on the way:** the edit was going to be logged under category `contact`, which
+was not in `SystemLog`'s enum. `createSystemLog` swallows its own errors, so the audit trail this
+ticket asks for would have silently never been written. `contact` is now a valid category and a
+filter option on the Logs page.
+
+Tested: 17 unit tests (163 server tests pass), lint unchanged, build clean.
+
+A real import through the actual preview and commit handlers:
+
+| in the file | firstName | fullName |
+| --- | --- | --- |
+| `Mary Ann Fletcher` | `Mary` | `Mary Ann Fletcher` |
+| `John (Owner)` + `Smith` | `John` | `John (Owner) Smith` |
+| `Jane` + `Doe` | `Jane` | `Jane Doe` |
+| `   Robert   James   ` + `Brown` | `Robert` | `Robert James Brown` |
+
+In the browser: the detail card showed "Mary — used in texts", editing the first name to "Marie"
+saved, left the full name untouched, closed the editor, refreshed the list and kept the page.
+The audit log recorded `changed: ["firstName"]` with before and after. Ten more checks covered the
+derived case, a no-op save, and every refusal (bad id, missing contact, empty patch, non-text,
+over-long, and leaving a contact with no name at all). All test data deleted afterwards.
+
+**Still to decide (P10):** whether to run a one-time pass over the contacts already in the
+database. Nothing here changes them — only new imports. A backfill would change names on contacts
+that are mid-campaign, so their later steps would start using the corrected name.
 
 ### P11. Date filter in the inbox
 The inbox is one long list with no way to narrow it to a day or a range.

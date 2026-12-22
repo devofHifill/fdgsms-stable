@@ -23,6 +23,7 @@ import {
   readContactFileColumns,
 } from "../utils/parseContactFile.js";
 import { getPhoneValidationResult } from "../utils/phone.js";
+import { normalizeImportedName } from "../utils/contactNames.js";
 import { createSystemLog } from "../services/systemLogService.js";
 
 // phone → "Previously undelivered (30006)" for every number on the list.
@@ -34,11 +35,6 @@ async function loadDoNotTextReasons() {
       `Previously undelivered${row.errorCode ? ` (${row.errorCode})` : ""} — on the do-not-text list`,
     ])
   );
-}
-
-function buildFullName(firstName, lastName, fullName) {
-  if (fullName?.trim()) return fullName.trim();
-  return `${firstName || ""} ${lastName || ""}`.trim();
 }
 
 // The mapping arrives as a JSON string inside the multipart form.
@@ -109,16 +105,14 @@ export async function uploadPreview(req, res) {
       const raw = parsedRows[i];
       const phoneCheck = getPhoneValidationResult(raw.phone);
       const normalizedPhone = phoneCheck.normalizedPhone;
-      const fullName = buildFullName(
-        raw.firstName,
-        raw.lastName,
-        raw.fullName
-      );
+      // P10: only the first word goes in firstName, which is what the texts
+      // greet people by. The rest stays on fullName.
+      const { firstName, lastName, fullName } = normalizeImportedName(raw);
 
       const rowData = {
         rowNumber: i + 2,
-        firstName: raw.firstName || "",
-        lastName: raw.lastName || "",
+        firstName,
+        lastName,
         fullName,
         email: String(raw.email || "").trim().toLowerCase(),
         domainName: String(raw.domainName || "").trim().toLowerCase(),
@@ -292,9 +286,9 @@ export async function importContacts(req, res) {
     const failedRows = [];
 
     for (const row of validRows) {
-      const firstName = row.firstName || "";
-      const lastName = row.lastName || "";
-      const fullName = buildFullName(firstName, lastName, row.fullName);
+      // Applied again here, not only in the preview: these rows come back
+      // from the client, so the preview's version of them is not guaranteed.
+      const { firstName, lastName, fullName } = normalizeImportedName(row);
       const email = String(row.email || "").trim().toLowerCase();
       const domainName = String(row.domainName || "").trim().toLowerCase();
       const phone = String(row.phone || "").trim();
