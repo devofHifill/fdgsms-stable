@@ -6,7 +6,11 @@ import { formatTimeWithZone } from "../utils/timezones";
 
 function money(value, unit = "USD") {
   const n = Number(value) || 0;
-  const digits = n > 0 && n < 1 ? 4 : 2;
+  // Four decimals only where two would round a real charge down to $0.00 (a
+  // per-text price is about $0.0083). Anything a cent or more reads as money:
+  // before P1 the threshold was $1, which showed a remainder of 80 cents as
+  // "$0.8000" next to "$1.20". Math.abs so a credit formats the same way.
+  const digits = Math.abs(n) > 0 && Math.abs(n) < 0.01 ? 4 : 2;
   try {
     return new Intl.NumberFormat("en-US", {
       style: "currency", currency: unit || "USD", minimumFractionDigits: digits, maximumFractionDigits: digits,

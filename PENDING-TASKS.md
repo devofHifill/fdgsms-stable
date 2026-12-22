@@ -87,12 +87,25 @@ ticket's figures ($159.00 total, $46.10 other), the card returns Carrier Fees $4
 10DLC Registration Fees $6.10, remainder 0, with `sms-outbound` correctly absent and the whole
 card adding to $159.00.
 
-**Not checked:** the card in a browser — the local app was signed out and the admin password is
-the live credential, so I did not sign in. The CSS was checked statically instead: no
-`.chat-panel` rule targets `dt`/`dd`, so `.spend-lines .spend-sub dt` (0,2,1) beats
-`.spend-lines dt` (0,1,1) without `!important`. Also unconfirmed: which categories November
-really contains. The fallback means a wrong guess shows the old single line rather than bad
-figures.
+**Checked in the browser** (the user signed in; the spend response was stubbed, then restored).
+Both periods render and add up on screen: this month $159.00 = Texts $100.00 + Lookups $9.90 +
+Number rental $3.00 + Other $46.10, with Other opening into Carrier Fees $40.00 (12,040) and A2P
+10DLC Registration Fees $6.10 (1); today exercised the partial path, Other $2.00 = Calls $1.20 +
+Everything else $0.80. Sub-lines indent 14px against 0px, 12.5px against 13.5px, and at 375px the
+grid collapses to one column with `docOverflowX` 0 and the longest label fitting.
+
+**The browser pass found a real defect, now fixed.** The card's `money()` used four decimals for
+anything under $1, so an 80-cent remainder rendered as **"$0.8000"** beside "$1.20". The rule
+exists so a per-text price of about $0.0083 isn't shown as $0.00, which is right — the threshold
+was wrong. It is now a cent, with `Math.abs` so a credit formats the same way. Only this card's
+copy was touched; `CampaignReportPage.jsx` has its own and is out of scope.
+
+**Also verified rather than assumed:** `--dim` really is quieter than `--muted` in *both* themes
+(dark #6b7889 vs #9aa7b8 on #0a0e14; light #8593a3 vs #5a6776 on #eef2f7), so the sub-lines read
+as subordinate either way.
+
+**Still unconfirmed:** which categories November really contains. The fallback means a wrong
+guess shows the old single "Other" line rather than bad figures.
 
 ### P2. Look up the real status and price of old "accepted" texts
 Before fix #18 (delivery reports), campaign texts were saved as "accepted" and never updated.
