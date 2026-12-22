@@ -279,6 +279,19 @@ of the whole set (`ChatWindow` → `MessageList` → `MessageBubble`, and `ChatL
 app actually serves builds its bubbles inline in `InboxPage.jsx`, so fixing the named files would
 have changed nothing on screen. Deleting that set is worth a ticket of its own; not raised yet.
 
+**Deleted 2026-12-22 on `chore/remove-dead-components` (#112).** Ten files, 295 lines: the eight named
+here plus `data/chats.js` (mock chat data nothing imports) and `pages/HomePage.jsx` (a page
+`App.jsx` neither imports nor routes — `path="/"` goes to `DashboardPage`). Found by walking the
+import graph from `main.jsx` and every test file, not by reading the list above: the first run
+reported 15 dead files including `AuthContext.jsx` and `api.js`, which was a bug in my matcher
+(it excluded `{`, so every named import was missed). Corrected, and then each candidate
+cross-checked by name — every reference to one came from another file in the set, so the set is
+closed. No CSS to remove: none of their BEM classes (`chatwindow`, `messagelist`, `sidebar__top`
+and the rest) appear in `App.css` at all. `empty` and `sidebar` do, but belong to live code —
+`.sidebar` has 23 rules for the real nav. The bundle is the same size afterwards (397.85 →
+397.87 kB, CSS hash unchanged), because tree-shaking already excluded them: this is a
+readability change, not a size win.
+
 What was done instead:
 - `client/src/utils/linkify.js` — splits message text into text and link parts. Only `http://`,
   `https://` and `www.` are matched, on purpose: matching bare domains turns "Thanks.Call me" into
