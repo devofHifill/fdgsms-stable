@@ -22,6 +22,7 @@ const LINE_TYPE_OPTIONS = [
 export default function SettingsPage() {
   const [form, setForm] = useState({
     enabled: true,
+    trimImportedFirstName: true,
     sendingWindow: {
       startHour: 9,
       endHour: 18,
@@ -67,6 +68,7 @@ export default function SettingsPage() {
 
       setForm({
         enabled: Boolean(data.enabled),
+        trimImportedFirstName: data.trimImportedFirstName !== false,
         sendingWindow: {
           startHour: Number(data.sendingWindow?.startHour ?? 9),
           endHour: Number(data.sendingWindow?.endHour ?? 18),
@@ -123,6 +125,7 @@ export default function SettingsPage() {
 
       const payload = {
         enabled: form.enabled,
+        trimImportedFirstName: form.trimImportedFirstName,
         sendingWindow: {
           startHour: Number(form.sendingWindow.startHour),
           endHour: Number(form.sendingWindow.endHour),
@@ -338,6 +341,28 @@ export default function SettingsPage() {
                 />
                 <span>Automation enabled</span>
               </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={form.trimImportedFirstName}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      trimImportedFirstName: e.target.checked,
+                    }))
+                  }
+                />
+                <span>Imports: use only the first word as the first name</span>
+              </label>
+
+              <p className="field-note">
+                Texts greet a contact by their first name, so &quot;Mary Ann Fletcher&quot; in the
+                name column would read &quot;Hi Mary Ann Fletcher&quot;. With this on, the first
+                name becomes &quot;Mary&quot; and the whole name is still kept as the full name.
+                Off, the column is stored exactly as it comes. Either way this applies to new
+                imports only — contacts already saved are not changed.
+              </p>
 
               <label className="field-block">
                 <span>Timezone</span>

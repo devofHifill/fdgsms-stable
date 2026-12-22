@@ -24,13 +24,17 @@ export function isDerivedFullName(fullName, firstName, lastName) {
 // Idempotent, which matters: the commit step re-runs this on rows the preview
 // step already processed, and those rows come back from the client rather than
 // from the batch we stored.
-export function normalizeImportedName(row = {}) {
+//
+// trimFirstName is the trimImportedFirstName setting. Off, an import keeps the
+// first-name column exactly as it came, which is how it behaved before P10.
+// The full name is built the same way either way.
+export function normalizeImportedName(row = {}, { trimFirstName = true } = {}) {
   const first = squash(row.firstName);
   const last = squash(row.lastName);
   const explicitFull = squash(row.fullName);
 
   return {
-    firstName: firstWordOf(first),
+    firstName: trimFirstName ? firstWordOf(first) : first,
     lastName: last,
     // A mapped full-name column wins, exactly as before. Otherwise the whole
     // of the first-name field is kept here, not just its first word.

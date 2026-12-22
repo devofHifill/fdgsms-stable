@@ -147,3 +147,37 @@ test("whitespace in an edit is tidied", () => {
   );
   assert.equal(out.firstName, "John Paul");
 });
+
+// ---- P10 behind the trimImportedFirstName setting
+
+test("switched off, the first-name column is kept exactly as it came", () => {
+  const out = normalizeImportedName({ firstName: "Mary Ann Fletcher" }, { trimFirstName: false });
+  assert.equal(out.firstName, "Mary Ann Fletcher");
+  assert.equal(out.fullName, "Mary Ann Fletcher");
+});
+
+test("switched off, whitespace is still tidied", () => {
+  // Off means "do not take the first word", not "store the raw cell".
+  const out = normalizeImportedName({ firstName: "  Mary   Ann  " }, { trimFirstName: false });
+  assert.equal(out.firstName, "Mary Ann");
+});
+
+test("switched off, the last and full names behave the same as on", () => {
+  const row = { firstName: "Mary Ann", lastName: "Fletcher" };
+  const on = normalizeImportedName(row, { trimFirstName: true });
+  const off = normalizeImportedName(row, { trimFirstName: false });
+  assert.equal(on.lastName, off.lastName);
+  assert.equal(on.fullName, off.fullName);
+  assert.equal(on.fullName, "Mary Ann Fletcher");
+  assert.notEqual(on.firstName, off.firstName);
+});
+
+test("switched off is idempotent too", () => {
+  const once = normalizeImportedName({ firstName: "Mary Ann Fletcher" }, { trimFirstName: false });
+  assert.deepEqual(normalizeImportedName(once, { trimFirstName: false }), once);
+});
+
+test("the setting defaults to on when nothing is passed", () => {
+  assert.equal(normalizeImportedName({ firstName: "Mary Ann" }).firstName, "Mary");
+  assert.equal(normalizeImportedName({ firstName: "Mary Ann" }, {}).firstName, "Mary");
+});

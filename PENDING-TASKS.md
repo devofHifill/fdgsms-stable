@@ -311,9 +311,32 @@ The audit log recorded `changed: ["firstName"]` with before and after. Ten more 
 derived case, a no-op save, and every refusal (bad id, missing contact, empty patch, non-text,
 over-long, and leaving a contact with no name at all). All test data deleted afterwards.
 
-**Still to decide (P10):** whether to run a one-time pass over the contacts already in the
-database. Nothing here changes them — only new imports. A backfill would change names on contacts
-that are mid-campaign, so their later steps would start using the corrected name.
+**The rule is behind a switch** (asked for 2026-12-22): *Settings → "Imports: use only the first
+word as the first name"*, stored as `trimImportedFirstName` on `AutomationSettings`.
+
+**Default on.** It is the behaviour the ticket asked for, so leaving it alone keeps the fix
+working; the switch is the way out of it rather than the way into it. Off, an import stores the
+first-name column exactly as it came, which is how it behaved before P10. The full name is built
+the same way either way, and the setting is read in both the preview and the commit step.
+
+Note that *off* still tidies whitespace: it means "do not take only the first word", not "store
+the raw cell".
+
+Checked by running a real import through the actual handlers with the setting each way:
+
+| setting | `Mary Ann Fletcher` | `John (Owner)` + `Smith` |
+| --- | --- | --- |
+| on | `Mary` | `John` |
+| off | `Mary Ann Fletcher` | `John (Owner)` |
+
+Full names were identical in both runs. In the browser the toggle saved, survived a reload both
+ways, and left the other settings alone. The stored setting was put back as it was afterwards.
+
+**Still open (P10):** whether to run a one-time pass over the contacts already in the database.
+Nothing here changes them — only new imports, and only while the switch is on. A backfill would
+change names on contacts that are mid-campaign, so their later steps would start using the
+corrected name. Asked on 2026-12-22 and deferred; the full name is kept, so a backfill would be
+reversible.
 
 ### P11. Date filter in the inbox
 The inbox is one long list with no way to narrow it to a day or a range.
