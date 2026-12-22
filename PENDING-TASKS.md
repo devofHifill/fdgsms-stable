@@ -22,16 +22,16 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P3 | Bring staging up to date with main | Staging branch and staging server are far behind | ⬜ | | |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | ⬜ | | |
 | P5 | Delete the live test campaign | "C1 delivery test (delete after)" is still on live, paused | ⬜ | | |
-| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | |
-| P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ⬜ | | |
+| P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
+| P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
 | P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ⬜ | | |
 | P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ⬜ | | |
 | P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
-| P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ⬜ | | |
+| P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ✅ | `fix/campaign-finishing` | #99 |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
-| P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
+| P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ✅ | `fix/report-delivered-per-step` | #100 |
 | P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ✅ | `fix/dashboard-counts` | #90 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 7 / 23 done
+**Progress:** 11 / 23 done
 
 ## Details
 
@@ -204,6 +204,33 @@ and no search either, so finding one contact's enrollment means paging 25 at a t
   one that matches name, phone or email on the joined contact, then a search box on the page.
   Of the two this is the one that's actually missing; the filter is just unexposed.
 
+**Done 2026-12-22 (branch `fix/enrollments-filter-search`).** Both halves, as planned. The
+filter was indeed already there and only unexposed; the search is new on the API.
+
+Three things the plan did not say, decided while building:
+- **A search that matches nobody must match nothing.** The filter rules live in
+  `services/enrollmentListQuery.js` as pure functions, and the contactId clause is set even when
+  the id list is empty. Setting it only when ids were found is the natural shortcut and it turns
+  "nobody by that name" into all 56,711 rows. There is a test named after it.
+- **The contact match is capped at 5,000** and the response says when the cap was hit, so a
+  partial answer is never shown as a complete one. A search matching more contacts than that is
+  browsing, and an unbounded `$in` of ObjectIds is a query megabytes wide.
+- **An unknown `?status=` is ignored** rather than passed to Mongo, where it returns an empty
+  page that reads as real data. `filters.status` echoes what was actually applied.
+
+The search deliberately does **not** exclude soft-deleted contacts: the unfiltered list shows
+their rows (a campaign Stop soft-deletes), so excluding them would fail to find a row that is
+plainly visible when you scroll to it.
+
+Client: 400ms debounce, and a request counter that discards out-of-order responses. Two CSS
+rules are scoped to outrank `.chat-panel button` and `.chat-panel input[type="search"]`, which
+reach every page body through `<main class="chat-panel">` — the same mechanism that swallowed
+`.ctx-toggle` (P19) and `.chat-back` (P22). A fixed 240px search box also pushed the header 72px
+off a 375px screen; it now shrinks instead.
+
+**Not covered:** only 5 enrollments and 3 contacts exist locally, so the cap and the paging
+interaction with a filter are tested by unit test and reasoning, not observed at scale.
+
 ### P8. "Imported but not enrolled" view
 After an import there's no way to see which contacts never ended up in a campaign — they're mixed
 in with everyone else on Contacts.
@@ -254,6 +281,34 @@ it. Right now nothing but `campaignScheduleService` can set it, and only for `en
 `contacts_ran_out`. So: add a button that sets `state: "finishing"` with
 `finishingReason: "manual"`, show it on the campaign card, and allow going back to `running`
 (`campaignController.js:197` already un-finishes an end-date campaign, so follow that).
+
+**Done 2026-12-22 (branch `fix/campaign-finishing`).** As the plan said: the behaviour was
+already there and only the trigger was missing. `acceptsNewContacts` returns false for any
+`finishing` campaign whatever the reason, so `automationWorker.js:240` already starts nobody new.
+This adds the third reason, `manual`, a `POST /api/campaigns/:id/finishing` endpoint and a card
+button reading **No new contacts** / **Allow new contacts**.
+
+Four things the plan did not say:
+- **Only a manual finish can be undone from the card.** Undoing an `end_date` or
+  `contacts_ran_out` finish would last about a minute before `updateCampaignStates` set it back,
+  so each is refused with the thing that *would* change it (move the end date; add contacts).
+- **Resuming is refused once the end date has passed**, for the same reason: it would flip to
+  running and be finished again a minute later under a different reason.
+- **The write is conditional on the state it was decided from.** The scheduler runs every minute
+  and may have moved the campaign since it was read; a lost race returns 409 rather than
+  overwriting.
+- **Enrolling is still refused, with new wording.** `prepareForNewContacts` said "reached its
+  end", which sent people looking for an end date that isn't there. Refusing is right, not just
+  consistent: the worker would never start them, so they would sit `active` for ever and the
+  campaign could never reach `completed`.
+
+**Known consequence, warned about in the confirm dialog:** a campaign set to finishing with
+nobody mid-sequence is marked `completed` by the scheduler within a minute, and completed is
+terminal. Verified both ways on throwaway data: with an active enrollment it stayed `finishing`
+and kept `reason: manual`; with none it became `completed`.
+
+**Not covered:** no observation of the worker actually declining to start a contact, which needs
+sending. That path is `acceptsNewContacts`, which is unchanged and already tested.
 
 ### P13. Low Twilio balance guard
 Nothing in the server reads the Twilio account balance. When it runs out, campaigns keep trying
@@ -347,6 +402,35 @@ Leave the existing `step1Delivered` field alone: `campaignController.js:431` fee
 daily-target display on the Campaigns page, and that's C3 logic not worth disturbing for a column.
 
 **Note:** on campaigns from before fix #18 the later-step numbers will be understated for the same
+reason as everywhere else — see P2.
+
+**Done 2026-12-22 (branch `fix/report-delivered-per-step`).** All three places as planned,
+plus one change the plan did not call for.
+
+- `campaignReportController.js` — `stepNumber` added to the per-day `$group` key, and the
+  hardcoded `step1Delivered` conditional sum dropped from the pipeline.
+- The roll-up moved out of the controller into `utils/campaignReport.js` as `buildPerDay`, so
+  the risky part can be tested without a database. Adding the step to the key splits each day
+  into more rows, and the day totals have to come out the same as before; there is a test that
+  says exactly that.
+- `CampaignReportPage.jsx` — one column per step, generated from `r.steps`, so a 3-step
+  campaign needs no further work.
+
+Two details worth keeping:
+- **Columns come from the report's step rows, not the campaign's steps.** Those rows already
+  include a step number that appears in texts but is no longer on the campaign, so a step
+  removed later does not quietly drop out of the table.
+- **`step1Delivered` is still returned.** It is C3's daily-target number on the Campaigns page
+  (`campaignController.js:431` computes its own), and it is now derived from the campaign's
+  first step rather than the literal number 1.
+
+Verified against the real pipeline on throwaway data: 10 texts over two steps came back
+`sent 10, delivered 6, undelivered 1, waiting 3, deliveredByStep {1:4, 2:2}`, and the day totals
+matched the old day-and-outcome grouping. Then on screen with a 3-step campaign: Dec 21 read
+`8 sent, 7 delivered, 1 undelivered, 4 / 2 / 1 by step` — the per-step columns add up to the
+Delivered column. All of it deleted afterwards.
+
+**Not covered:** campaigns from before fix #18 will understate the later steps for the same
 reason as everywhere else — see P2.
 
 ### P16. Forgot password / password reset

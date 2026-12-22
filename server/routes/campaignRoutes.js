@@ -9,6 +9,7 @@ import {
   cloneCampaign,
   getStopPreview,
   stopCampaignHandler,
+  setCampaignFinishing,
 } from "../controllers/campaignController.js";
 import { getCampaignReport } from "../controllers/campaignReportController.js";
 
@@ -22,6 +23,7 @@ router.post("/:id/clone", requireAuth, cloneCampaign);
 router.get("/:id/report", requireAuth, getCampaignReport);
 router.get("/:id/stop-preview", requireAuth, getStopPreview);
 router.post("/:id/stop", requireAuth, stopCampaignHandler);
+router.post("/:id/finishing", requireAuth, setCampaignFinishing);
 router.put("/:id", requireAuth, updateCampaign);
 router.delete("/:id", requireAuth, deleteCampaign);
 

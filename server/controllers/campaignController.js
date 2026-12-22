@@ -21,6 +21,8 @@ import AutomationSettings from "../models/AutomationSettings.js";
 import { dayStart, countStep1Today, step1Room } from "../services/dailyLimitService.js";
 import { parseSchedule, parseStepStart, acceptsNewContacts } from "../utils/campaignSchedule.js";
 import { stopCampaign, findPendingContacts } from "../services/campaignStopService.js";
+import { createSystemLog } from "../services/systemLogService.js";
+import { decideFinishingChange } from "../services/campaignFinishing.js";
 import {
   parseGap,
   gapToMs,
@@ -248,6 +250,53 @@ export async function stopCampaignHandler(req, res) {
   } catch (error) {
     console.error("stopCampaign error:", error);
     res.status(500).json({ message: "Failed to stop campaign" });
+  }
+}
+
+// POST /api/campaigns/:id/finishing  { finishing } — P12.
+// "Let the people already in it finish, but start nobody new", and the undo.
+export async function setCampaignFinishing(req, res) {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid campaign id" });
+    }
+
+    const campaign = await Campaign.findById(id).lean();
+    const decision = decideFinishingChange({
+      campaign,
+      finishing: req.body?.finishing,
+    });
+    if (!decision.ok) {
+      return res.status(decision.status).json({ message: decision.message });
+    }
+
+    // Conditional on the state we decided from: the scheduler runs every
+    // minute and may have moved this campaign on since we read it.
+    const result = await Campaign.updateOne(
+      { _id: id, state: decision.from === "running" ? { $in: [null, "running"] } : decision.from },
+      { $set: decision.set }
+    );
+    if (!result.modifiedCount) {
+      return res.status(409).json({
+        message: "This campaign changed while you were looking at it. Reload and try again.",
+      });
+    }
+
+    await createSystemLog({
+      level: "info",
+      category: "automation",
+      event: decision.event,
+      message: decision.log,
+      campaignId: id,
+      metadata: { from: decision.from, by: req.user?.email || "admin", ...decision.set },
+    });
+
+    const item = await Campaign.findById(id);
+    res.json({ message: decision.message, item });
+  } catch (error) {
+    console.error("setCampaignFinishing error:", error);
+    res.status(500).json({ message: "Failed to change the campaign" });
   }
 }
 

@@ -143,3 +143,50 @@ export function estimateFinish({
     wontStart,
   };
 }
+
+// P15: the report's "Per day" table.
+//
+// `rows` is the day aggregation, grouped by day, outcome AND step. Day totals
+// are summed back across the steps, so they match what a day-and-outcome
+// grouping produced before; `deliveredByStep` is the new part.
+export const REPORT_OUTCOMES = ["delivered", "undelivered", "waiting", "noReport"];
+
+export function buildPerDay({ dayKeys = [], rows = [], stepNumbers = [], firstStep = 1 } = {}) {
+  const zeroByStep = () => Object.fromEntries(stepNumbers.map((n) => [Number(n), 0]));
+  const blankDay = (day) => ({
+    day,
+    sent: 0,
+    delivered: 0,
+    undelivered: 0,
+    waiting: 0,
+    noReport: 0,
+    cost: 0,
+    step1Delivered: 0,
+    deliveredByStep: zeroByStep(),
+  });
+
+  const byDay = new Map(dayKeys.map((k) => [k, blankDay(k)]));
+
+  for (const row of rows) {
+    const day = byDay.get(row?._id?.day);
+    // Days outside the window are dropped: the table shows a fixed range.
+    if (!day) continue;
+
+    const count = Number(row.count) || 0;
+    const outcome = row._id?.outcome;
+
+    day.sent += count;
+    // An outcome the pipeline does not produce would otherwise add a NaN
+    // column to the row rather than being ignored.
+    if (REPORT_OUTCOMES.includes(outcome)) day[outcome] += count;
+    day.cost += Number(row.cost) || 0;
+
+    if (outcome === "delivered") {
+      const step = Number(row._id?.step ?? 0);
+      day.deliveredByStep[step] = (day.deliveredByStep[step] || 0) + count;
+      if (step === Number(firstStep)) day.step1Delivered += count;
+    }
+  }
+
+  return [...byDay.values()];
+}
