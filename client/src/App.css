@@ -1351,3 +1351,12 @@ a.list-row + a.list-row { margin-top: var(--s2); }
   width: auto; flex: 0 0 auto; font-size: 12px; padding: 6px 10px;
   background: transparent; border: 1px solid var(--border-2);
 }
+
+/* P8: the import column in the "not in any campaign" view. */
+.contact-import-cell { white-space: nowrap; }
+.contact-import-cell span { display: block; }
+.contact-import-cell small {
+  display: block; margin-top: 2px; max-width: 180px;
+  overflow: hidden; text-overflow: ellipsis;
+  font-size: 11px; color: var(--muted);
+}

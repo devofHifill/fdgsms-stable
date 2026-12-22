@@ -18,6 +18,11 @@ import Contact from "../models/Contact.js";
 import { escapeRegex } from "../utils/regex.js";
 import { findDoNotText, removeFromDoNotText } from "../services/doNotTextService.js";
 import { applyNameEdit } from "../utils/contactNames.js";
+import {
+  normalizeEnrolledParam,
+  buildContactListPipeline,
+  readFacetResult,
+} from "../utils/contactEnrollmentFilter.js";
 import { createSystemLog } from "../services/systemLogService.js";
 
 export async function getContacts(req, res) {
@@ -47,17 +52,35 @@ export async function getContacts(req, res) {
       ];
     }
 
-    const [items, total] = await Promise.all([
-      Contact.find(query)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Contact.countDocuments(query),
-    ]);
+    // P8: ?enrolled=no lists contacts that are in no campaign at all.
+    const enrolled = normalizeEnrolledParam(req.query.enrolled);
+    if (enrolled === null) {
+      return res.status(400).json({ message: "enrolled must be all, yes or no" });
+    }
+
+    let items;
+    let total;
+
+    if (enrolled === "all") {
+      // Unchanged fast path: no anti-join when nothing asks for one.
+      [items, total] = await Promise.all([
+        Contact.find(query)
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Contact.countDocuments(query),
+      ]);
+    } else {
+      const result = await Contact.aggregate(
+        buildContactListPipeline({ match: query, enrolled, skip, limit })
+      );
+      ({ items, total } = readFacetResult(result));
+    }
 
     return res.status(200).json({
       items,
+      filters: { enrolled },
       pagination: {
         page,
         limit,
