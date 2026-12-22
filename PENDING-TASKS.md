@@ -25,15 +25,15 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ⬜ | | |
-| P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | 🟨 | `fix/contact-first-names` | |
-| P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | 🟨 | `fix/contact-first-names` | |
-| P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ⬜ | | |
+| P9 | Edit a contact's first name | A wrong first name from an import can't be corrected, and it's used in texts | ✅ | `fix/contact-first-names` | #102 |
+| P10 | Import: first name = first word only | Imported first names carry extra words, so texts read wrong | ✅ | `fix/contact-first-names` | #102 |
+| P11 | Date filter in the inbox | No way to narrow the inbox to a day or a range | ✅ | `fix/inbox-date-filter` | #103 |
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | ✅ | `fix/campaign-finishing` | #99 |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
 | P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ✅ | `fix/report-delivered-per-step` | #100 |
 | P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
-| P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | 🟨 | `docs/env-admin-comment` | |
+| P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ✅ | `docs/env-admin-comment` | #104 |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ✅ | `fix/dashboard-counts` | #90 |
 | P19 | Layout overflow, and an icon that renders invisible | Sideways scrollbars on Inbox, Contacts and Enrollments; the chat details toggle is a blank box | ✅ | `fix/layout-overflow-and-icons` | #91 |
 | P20 | Dates on inbox timestamps, and plain-English statuses | "01:18 AM" with no day, and "Accepted" shown to users | ✅ | `fix/inbox-dates-and-statuses` | #92 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 11 / 23 done
+**Progress:** 15 / 23 done
 
 ## Details
 
@@ -345,6 +345,39 @@ The inbox is one long list with no way to narrow it to a day or a range.
 `from` / `to` on the list endpoint (filtering on `lastMessageAt`), index if needed, then a date
 range control in the inbox. Decide whether it filters conversations by their last message or
 filters the messages inside an open conversation — probably both, eventually.
+
+**Done 2026-12-22 (branch `fix/inbox-date-filter`).** `from` / `to` on the conversation list
+endpoint, and a pair of date boxes above the inbox list.
+
+**The dates are read as days in the account timezone**, not the server's or the browser's. A
+plain `2026-12-22` is a calendar day with no zone, and after P23 the account timezone is what the
+rest of the app means by a day — so building the window from UTC would quietly drop or add
+conversations either side of midnight. `utils/dateRangeFilter.js` holds that, and it is covered
+by tests in both EST and EDT.
+
+Three things that are easy to get wrong, each with a test:
+- **`to` is inclusive of the whole day.** Picking one date means that day up to midnight, done
+  with `$lt` on the start of the following day rather than `$lte` on 23:59:59, so nothing in the
+  last second is lost.
+- **The next day is calendar arithmetic, not +24 hours.** On 8 March 2026 the day is 23 hours
+  long, and adding a fixed 24 would overrun it.
+- **A date that cannot exist is refused.** `Date.UTC` turns 31 February into 3 March rather than
+  rejecting it, so without a round-trip check the endpoint would answer a nonsense date with a
+  different day's conversations. The shape check alone was not enough.
+
+`total` is now counted with the same filter. It was `countDocuments()` with no argument, which
+would have had the page claim more conversations than it was showing. `lastMessageAt` also gained
+an index — every list call already sorted on it, filter or no filter.
+
+Tested: 19 unit tests (187 server tests pass), lint unchanged, build clean. Against the real
+database: no filter 3, the newest day 2, an empty range 0 with `total` 0, and 400s with readable
+messages for a bad date, an impossible one, and `from` after `to`. In the browser the list went
+3 → 2 on picking 2 April, one request per change with the right query string, Clear restored all
+three, and at 375px the boxes wrap to 142px each with no sideways scroll.
+
+**Left out:** filtering the messages *inside* an open conversation. The plan called that
+"probably both, eventually"; this is the list half, which is what the ticket's complaint was
+about.
 
 ### P12. Stop a campaign from starting new contacts
 Today there's Stop (final, ends it for everyone — C5) and Pause (`isActive: false`, stops

@@ -17,6 +17,8 @@ import mongoose from "mongoose";
 import Conversation from "../models/Conversation.js";
 import SMSMessage from "../models/SMSMessage.js";
 import Contact from "../models/Contact.js";
+import AutomationSettings from "../models/AutomationSettings.js";
+import { buildDateRangeFilter } from "../utils/dateRangeFilter.js";
 
 export async function getConversations(req, res) {
   try {
@@ -30,12 +32,29 @@ export async function getConversations(req, res) {
         ? Math.min(Math.trunc(rawLimit), 500)
         : 0;
 
-    const query = Conversation.find().sort({ lastMessageAt: -1 });
+    // P11: ?from=YYYY-MM-DD&to=YYYY-MM-DD, read as days in the account
+    // timezone rather than the server's or the browser's (P23).
+    const settings = await AutomationSettings.findOne({ key: "default" })
+      .select("timezone")
+      .lean();
+    const dateRange = buildDateRangeFilter({
+      from: req.query.from,
+      to: req.query.to,
+      timeZone: settings?.timezone,
+    });
+    if (!dateRange.ok) {
+      return res.status(400).json({ message: dateRange.message });
+    }
+    const filter = dateRange.filter;
+
+    const query = Conversation.find(filter).sort({ lastMessageAt: -1 });
     if (limit) query.limit(limit);
 
+    // Counted with the same filter: an unfiltered total would make the page
+    // claim more conversations than it is showing.
     const [items, total] = await Promise.all([
       query.lean(),
-      Conversation.countDocuments(),
+      Conversation.countDocuments(filter),
     ]);
 
     const contactIds = items.map((c) => c.contactId);
@@ -68,7 +87,11 @@ export async function getConversations(req, res) {
       };
     });
 
-    return res.json({ items: enriched, total });
+    return res.json({
+      items: enriched,
+      total,
+      filters: { from: String(req.query.from || ""), to: String(req.query.to || "") },
+    });
   } catch (error) {
     console.error("getConversations error:", error);
     res.status(500).json({ message: "Failed to fetch conversations" });

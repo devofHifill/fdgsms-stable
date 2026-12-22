@@ -1336,3 +1336,18 @@ a.list-row + a.list-row { margin-top: var(--s2); }
   font-size: 12px; color: var(--muted);
   text-transform: none; letter-spacing: 0; margin: 0;
 }
+
+/* P11: the inbox date range. `.chat-panel input` and `.chat-panel button`
+   are (0,1,1) and beat a plain class rule, so the control is scoped. */
+.inbox-dates { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.inbox-dates label {
+  display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 120px;
+  font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.chat-panel .inbox-dates input[type="date"] {
+  width: 100%; min-width: 0; font-size: 12.5px; padding: 6px 8px;
+}
+.chat-panel .inbox-dates .inbox-dates-clear {
+  width: auto; flex: 0 0 auto; font-size: 12px; padding: 6px 10px;
+  background: transparent; border: 1px solid var(--border-2);
+}
