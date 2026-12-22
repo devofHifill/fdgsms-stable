@@ -17,7 +17,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 
 | #  | Task | Why | Status | Branch | PR |
 |----|------|-----|--------|--------|----|
-| P1 | Break down "Other" Twilio spend | $46.10 of November's $159.00 is "Other" on the Dashboard card | ✅ | `feat/spend-breakdown` | #110 |
+| P1 | Break down "Other" Twilio spend | Live check 2026-12-22 showed the first version fell back; rebuilt | ✅ | `feat/spend-breakdown` | #110, #113 |
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Retire staging | Decided 2026-12-22: branch already gone, server a month stale | 🟨 | `docs/retire-staging` | #109 |
 | P4 | Close the API port that bypasses Traefik | Follow-up noted in fix #9 | 🟨 | `fix/close-api-bypass-port` | #108 |
@@ -104,8 +104,31 @@ copy was touched; `CampaignReportPage.jsx` has its own and is out of scope.
 (dark #6b7889 vs #9aa7b8 on #0a0e14; light #8593a3 vs #5a6776 on #eef2f7), so the sub-lines read
 as subordinate either way.
 
-**Still unconfirmed:** which categories November really contains. The fallback means a wrong
-guess shows the old single "Other" line rather than bad figures.
+**Confirmed against the live account on 2026-12-22, and it failed (#113).** Deploying made the
+real records readable for the first time, and the breakdown fell back to one "Other" line. The
+fallback did its job — no wrong figures were ever shown — but the card said nothing new.
+
+**The design premise was wrong.** It assumed Twilio nests categories by name, so `sms-outbound`
+sits inside `sms` and the money is counted once. The live records break that in both directions:
+
+- `sms-messages-carrierfees` ($10.30) is **not** part of the `sms` rollup ($20.14) — carrier fees
+  are charged on top and really do belong in "Other" — yet the prefix rule dropped it as though it
+  were already counted. It was the largest single thing in "Other".
+- `channels` ($31.94) and `bundle-sms-bucket` ($13.89) share no prefix with the shown lines but
+  overlap them heavily: alternative views of the same spend, not extra charges. Counting them put
+  the sum far over "Other", which is what tripped the reconciliation guard.
+- `a2p-registration-fees`, `a2p-10dlc-registrationfees-monthly` and
+  `a2p-10dlc-registrationfees-campaigncharges` were each $1.50 — the same $1.50 three times, under
+  names sharing no common prefix.
+
+**Fixed in #113 by naming charges instead of inferring them.** A category's name says nothing
+reliable about whether its money is counted elsewhere, so the breakdown now lists the charges
+known to be billed on top, and anything unrecognised falls into the remainder line. That is safe
+by construction: the sum can only exceed "Other" if two *named* categories overlap each other, and
+nothing is hidden — unknown charges still show, as "Everything else". December's $11.843 now comes
+out exactly: SMS Carrier Fees $10.301 + A2P registration $1.50 + MMS $0.033 + MMS carrier fees
+$0.009, remainder $0.00. The 19 real categories are kept as a test fixture so the same mistake
+cannot return quietly.
 
 ### P2. Look up the real status and price of old "accepted" texts
 Before fix #18 (delivery reports), campaign texts were saved as "accepted" and never updated.
