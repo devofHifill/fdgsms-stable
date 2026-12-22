@@ -31,7 +31,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P12 | Stop a campaign from starting new contacts | Only Stop (final) and Pause (everything) exist | 🟨 | `fix/campaign-finishing` | |
 | P13 | Low Twilio balance guard | Campaigns keep trying to send with no money on the account | ⬜ | | |
 | P14 | AI replies ignore the sending window | The AI answers at any hour; the 9–18 window only applies to campaign sends | ✅ | `fix/ai-reply-sending-window` | #95 |
-| P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | ⬜ | | |
+| P15 | Delivered per step in the report's "Per day" table | It only breaks out step 1; step 2 and later aren't shown | 🟨 | `fix/report-delivered-per-step` | |
 | P16 | Forgot password / password reset | Blocked on phase 1 of the SaaS plan, which builds the user records it needs | ⏸ | | |
 | P17 | Fix the stale admin comment in `.env.example` | It describes an admin account that is never created | ⬜ | | |
 | P18 | Dashboard enrollment numbers are wrong | It shows 25 enrollments; there are 56,711. The status chart is a breakdown of 25 rows | ✅ | `fix/dashboard-counts` | #90 |
@@ -320,6 +320,35 @@ Leave the existing `step1Delivered` field alone: `campaignController.js:431` fee
 daily-target display on the Campaigns page, and that's C3 logic not worth disturbing for a column.
 
 **Note:** on campaigns from before fix #18 the later-step numbers will be understated for the same
+reason as everywhere else — see P2.
+
+**Done 2026-12-22 (branch `fix/report-delivered-per-step`).** All three places as planned,
+plus one change the plan did not call for.
+
+- `campaignReportController.js` — `stepNumber` added to the per-day `$group` key, and the
+  hardcoded `step1Delivered` conditional sum dropped from the pipeline.
+- The roll-up moved out of the controller into `utils/campaignReport.js` as `buildPerDay`, so
+  the risky part can be tested without a database. Adding the step to the key splits each day
+  into more rows, and the day totals have to come out the same as before; there is a test that
+  says exactly that.
+- `CampaignReportPage.jsx` — one column per step, generated from `r.steps`, so a 3-step
+  campaign needs no further work.
+
+Two details worth keeping:
+- **Columns come from the report's step rows, not the campaign's steps.** Those rows already
+  include a step number that appears in texts but is no longer on the campaign, so a step
+  removed later does not quietly drop out of the table.
+- **`step1Delivered` is still returned.** It is C3's daily-target number on the Campaigns page
+  (`campaignController.js:431` computes its own), and it is now derived from the campaign's
+  first step rather than the literal number 1.
+
+Verified against the real pipeline on throwaway data: 10 texts over two steps came back
+`sent 10, delivered 6, undelivered 1, waiting 3, deliveredByStep {1:4, 2:2}`, and the day totals
+matched the old day-and-outcome grouping. Then on screen with a 3-step campaign: Dec 21 read
+`8 sent, 7 delivered, 1 undelivered, 4 / 2 / 1 by step` — the per-step columns add up to the
+Delivered column. All of it deleted afterwards.
+
+**Not covered:** campaigns from before fix #18 will understate the later steps for the same
 reason as everywhere else — see P2.
 
 ### P16. Forgot password / password reset
