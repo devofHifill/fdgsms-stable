@@ -21,7 +21,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P2 | Look up the real status and price of old "accepted" texts | 39,630 campaign texts from before fix #18 are stuck on "accepted", so old reports are wrong | ⬜ | | |
 | P3 | Retire staging | Shut down 2026-12-22; backed up first, neighbours verified unharmed | ✅ | `docs/retire-staging` | #109, #115 |
 | P4 | Close the API port that bypasses Traefik | Deployed 2026-12-22; both ports verified closed from outside | ✅ | `fix/close-api-bypass-port` | #108, #111 |
-| P5 | Delete the live test campaign | Unblocked 2026-12-22: verified deletable, waiting on one click | 🟨 | `feat/delete-finished-campaign` | #106 |
+| P5 | Delete the live test campaign | Deleted on live 2026-12-23 via the app's own handler; 2 messages kept | ✅ | `feat/delete-finished-campaign` | #106, #116 |
 | P6 | Show links and images in the inbox | Image texts show as an empty bubble; links aren't clickable | ✅ | `fix/inbox-links` | #101 |
 | P7 | Finding things on the Enrollments page | No status filter and no search, over 56,711 rows shown 25 at a time | ✅ | `fix/enrollments-filter-search` | #98 |
 | P8 | "Imported but not enrolled" view | No way to see contacts that were imported but never put in a campaign | ✅ | `feat/contacts-not-enrolled` | #105 |
@@ -41,7 +41,7 @@ at and not taken up — see "Looked at, not taken up" at the end.
 | P22 | Inbox is unusable on a phone | At 375px the list and the chat overlap | ✅ | `fix/inbox-mobile` | #94 |
 | P23 | Times are shown in two different zones | Campaign pages use the account timezone; nine other places use the browser's | ✅ | `fix/single-timezone` | #96 |
 
-**Progress:** 20 / 23 done
+**Progress:** 21 / 23 done
 
 ## Details
 
@@ -304,6 +304,24 @@ campaigns, 3 contacts, 25 messages.
 
 **P5 itself is still open.** This only makes it possible. The live campaign
 (`6b095806304a26d941db3168`) can be deleted from the Campaigns page once this is deployed.
+
+**Deleted on live 2026-12-23 (#116).** Campaign `6b095806304a26d941db3168` is gone, along with
+its 1 enrollment; its **2 messages were kept**, which is what `deleteCampaign` is written to do.
+
+**Done through the app's own handler, not a database delete.** `deleteCampaign` was called directly
+inside the container with a stub `res`, so the real guard (`assessCampaignDeletion`) ran, the
+enrollment cascade behaved as designed and the audit entry was written. A `deleteOne` in mongosh
+would have skipped all three and could have orphaned the enrollment. It returned HTTP 200 and
+*"Campaign deleted — 1 enrollment removed, 2 messages kept."*
+
+**Checked afterwards:** the campaign and its enrollment are gone, its 2 messages remain, 15
+campaigns are left with the same **9 still active**, and the total message count is unchanged at
+48,719 — so nothing else was touched. The audit log records name, state, `isActive`,
+`enrollmentsRemoved: 1` and `messagesKept: 2`.
+
+**Backed up first, to the usual standard:** `pre-p5-delete-2026-12-23-0648.archive.gz`,
+restore-tested into a scratch database before anything was deleted — 212,177 documents, all four
+collection counts matching live, and the campaign itself confirmed present in the archive.
 
 ### P6. Show links and images in the inbox
 Two separate problems behind one symptom — a text that was a link or a picture looks blank or dead
