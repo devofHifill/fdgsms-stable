@@ -11,17 +11,25 @@ import Contact from "../models/Contact.js";
 import Conversation from "../models/Conversation.js";
 import SMSMessage from "../models/SMSMessage.js";
 
-import { sendSMS } from "../services/twilioService.js";
+import { sendSMS as sendViaTwilio } from "../services/twilioService.js";
 import { upsertConversation } from "../services/conversationService.js";
 import { createSystemLog } from "../services/systemLogService.js";
 import {
   getAiSettings,
   evaluateInboundAiEligibility,
 } from "../services/aiReplyService.js";
-import { generateAiReply } from "../services/aiReplyGenerator.js";
+import { generateAiReply as generateWithModel } from "../services/aiReplyGenerator.js";
 import { getRecentAiHistory } from "../services/aiHistoryService.js";
 import { checkDoNotText } from "../services/doNotTextService.js";
-import { decideOutcome, enforceMessageFormat } from "../services/ai/guardrails.js";
+import { getAiVolume, getUnansweredInboundTexts } from "../services/aiVolumeService.js";
+import {
+  decideCapAction,
+  decideOutcome,
+  enforceMessageFormat,
+  findEscalationKeyword,
+  maxReplyLength,
+  needsShorterReply,
+} from "../services/ai/guardrails.js";
 import { singleFlight } from "../utils/singleFlight.js";
 import { getAutomationSettings } from "../services/automationSettingsService.js";
 import { decideAiSendTiming } from "../services/ai/sendWindow.js";
@@ -157,8 +165,42 @@ async function retryOrFail(job, settings, errorMessage) {
   });
 }
 
+// Keep the reply on the job for the human inbox; send nothing.
+async function holdForHuman(job, reply, outcome, reason) {
+  await finalize(job, { status: "completed", decision: outcome });
+
+  await createSystemLog({
+    level: "info",
+    category: "ai",
+    event: outcome === "escalated" ? "ai_reply_escalated" : "ai_reply_drafted",
+    message: `AI reply ${outcome} for human review`,
+    contactId: job.contactId,
+    metadata: {
+      jobId: String(job._id),
+      intent: reply.intent,
+      confidence: reply.confidence,
+      ...(reason ? { reason } : {}),
+    },
+  });
+}
+
+function storeResult(job, reply) {
+  job.result = {
+    text: reply.text,
+    intent: reply.intent,
+    confidence: reply.confidence,
+    escalate: reply.escalate,
+  };
+}
+
 // `job` has already been claimed (status "processing") by claimAiReplyJob.
-async function processAiReplyJob(job, settings, automation) {
+// The last argument lets tests replace the AI call and the send.
+export async function processAiReplyJob(
+  job,
+  settings,
+  automation,
+  { sendSMS = sendViaTwilio, generateAiReply = generateWithModel } = {}
+) {
   const [contact, inbound] = await Promise.all([
     Contact.findById(job.contactId),
     SMSMessage.findById(job.inboundMessageId),
@@ -200,11 +242,39 @@ async function processAiReplyJob(job, settings, automation) {
     return skip(job, "do_not_text_list");
   }
 
+  // An escalation keyword in anything the customer wrote since our last text
+  // means a human answers, whatever the reply mode.
+  const findKeyword = async () =>
+    findEscalationKeyword(
+      await getUnansweredInboundTexts(contact._id, inbound),
+      settings.escalationKeywords
+    );
+  let holdReason = (await findKeyword()) ? "escalation_keyword" : "";
+
+  // Conversation limits. In draft mode a human approves every text, so there
+  // is nothing to limit.
+  let cap = { action: "none", reason: "" };
+  if (!holdReason && settings.replyMode !== "draft") {
+    cap = decideCapAction({
+      volume: await getAiVolume({
+        contactId: contact._id,
+        humanTakeover: conversation?.humanTakeover,
+        timeZone: automation.timezone,
+      }),
+      volumeLimits: settings.volumeLimits,
+      fallbackMessage: settings.persona?.fallbackMessage,
+    });
+    if (cap.action === "silent") return skip(job, cap.reason);
+    if (cap.action === "escalate") holdReason = cap.reason;
+  }
+  const isFallback = cap.action === "fallback";
+
   // The window gate, part one. In auto mode every reply is a send, so a
   // closed window means this generation could not be used — skip the AI call
   // rather than pay for it and throw the answer away. Draft and hybrid still
   // generate: a draft written at 2am is harmless, and only the send is gated.
-  if (settings.replyMode === "auto") {
+  // A reply held for a human isn't a send either, so it reaches them now.
+  if (settings.replyMode === "auto" && !holdReason) {
     const timing = decideAiSendTiming({
       now: new Date(),
       sendingWindow: automation.sendingWindow,
@@ -218,50 +288,40 @@ async function processAiReplyJob(job, settings, automation) {
   // Latest messages (returned oldest first) for context.
   const history = await getRecentAiHistory(contact._id);
 
+  const request = { settings, contact, history, inboundText: inbound.body };
+
   let reply;
   try {
-    reply = await generateAiReply({
-      settings,
-      contact,
-      history,
-      inboundText: inbound.body,
-    });
+    // The fallback is the user's own text: no AI call needed.
+    reply = isFallback
+      ? {
+          text: settings.persona.fallbackMessage.trim(),
+          intent: "cap_fallback",
+          confidence: null,
+          escalate: false,
+        }
+      : await generateAiReply(request);
   } catch (genErr) {
-    return retryOrFail(job, settings, genErr.message || "AI generation failed");
+    if (!holdReason) {
+      return retryOrFail(job, settings, genErr.message || "AI generation failed");
+    }
+    // A human has to see this one anyway; they just get no suggested text.
+    reply = { text: "", intent: "", confidence: null, escalate: true };
   }
 
-  job.result = {
-    text: reply.text,
-    intent: reply.intent,
-    confidence: reply.confidence,
-    escalate: reply.escalate,
-  };
+  storeResult(job, reply);
 
-  const outcome = decideOutcome({
-    replyMode: settings.replyMode,
-    escalate: reply.escalate,
-    confidence: reply.confidence,
-    minConfidenceToSend: settings.minConfidenceToSend,
-  });
+  const outcomeOf = (r) =>
+    decideOutcome({
+      replyMode: settings.replyMode,
+      escalate: r.escalate || Boolean(holdReason),
+      confidence: r.confidence,
+      minConfidenceToSend: settings.minConfidenceToSend,
+    });
+  const outcome = isFallback ? "sent" : outcomeOf(reply);
 
   // Draft / escalation → hold on the job for the human inbox; send nothing.
-  if (outcome !== "sent") {
-    await finalize(job, { status: "completed", decision: outcome });
-
-    await createSystemLog({
-      level: "info",
-      category: "ai",
-      event: outcome === "escalated" ? "ai_reply_escalated" : "ai_reply_drafted",
-      message: `AI reply ${outcome} for human review`,
-      contactId: contact._id,
-      metadata: {
-        jobId: String(job._id),
-        intent: reply.intent,
-        confidence: reply.confidence,
-      },
-    });
-    return;
-  }
+  if (outcome !== "sent") return holdForHuman(job, reply, outcome, holdReason);
 
   // The window gate, part two: this one is a real send, whatever the mode.
   // Drafts and escalations have already returned above, so nothing here
@@ -275,7 +335,32 @@ async function processAiReplyJob(job, settings, automation) {
   if (sendTiming.action === "drop") return skip(job, sendTiming.reason);
   if (sendTiming.action === "hold") return holdUntilWindow(job, sendTiming.until, sendTiming.reason);
 
-  // Auto / confident-hybrid → format-guard and send.
+  // Too long → ask once for a shorter version. If that fails or is still too
+  // long, the format guard below cuts it.
+  if (!isFallback && needsShorterReply(reply.text, settings.messageFormat)) {
+    try {
+      const shorter = await generateAiReply({
+        ...request,
+        shorten: { text: reply.text, maxLength: maxReplyLength(settings.messageFormat) },
+      });
+      // No usable text is a failed rewrite, not a request for a human.
+      if (shorter.text) {
+        reply = shorter;
+        storeResult(job, reply);
+        const shorterOutcome = outcomeOf(reply);
+        if (shorterOutcome !== "sent") return holdForHuman(job, reply, shorterOutcome);
+      }
+    } catch (genErr) {
+      console.error("AI shorten failed, truncating instead:", genErr.message);
+    }
+  }
+
+  // Writing the reply takes seconds; a keyword may have arrived meanwhile.
+  if (await findKeyword()) {
+    return holdForHuman(job, reply, "escalated", "escalation_keyword");
+  }
+
+  // Auto / confident-hybrid / fallback → format-guard and send.
   const { text: formatted } = enforceMessageFormat(reply.text, settings.messageFormat);
   const signature = settings.persona?.signature
     ? `\n${settings.persona.signature}`
@@ -303,6 +388,8 @@ async function processAiReplyJob(job, settings, automation) {
           jobId: String(job._id),
           intent: reply.intent,
           confidence: reply.confidence,
+          // Counted by getAiVolume so the fallback goes out only once.
+          ...(isFallback ? { fallback: true, reason: cap.reason } : {}),
         },
       },
     });

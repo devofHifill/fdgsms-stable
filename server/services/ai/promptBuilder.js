@@ -78,6 +78,12 @@ export function buildSystemPrompt(settings = {}, contact = {}) {
   return lines.join("\n");
 }
 
+// Added to the system prompt when the first reply was over the length limit.
+export function buildShortenInstruction({ text, maxLength }) {
+  return `Your previous reply was too long to send: ${JSON.stringify(text)}
+Rewrite it with the same meaning in at most ${maxLength} characters. This limit is strict.`;
+}
+
 // Map stored conversation history + the latest inbound into chat messages.
 // history: array of { direction: "inbound"|"outbound", body: string }.
 export function buildMessages(history = [], inboundText = "", options = {}) {

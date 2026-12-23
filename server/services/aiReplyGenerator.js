@@ -8,7 +8,7 @@
 // imports the SDK, so this module and its pure deps can be unit-tested against
 // sample inbounds without the OpenAI package installed or any network call.
 
-import { buildSystemPrompt, buildMessages } from "./ai/promptBuilder.js";
+import { buildSystemPrompt, buildMessages, buildShortenInstruction } from "./ai/promptBuilder.js";
 import { parseAiReply } from "./ai/responseParser.js";
 import { decryptSecret } from "../utils/secretBox.js";
 
@@ -30,12 +30,14 @@ async function defaultCallModel({ provider, apiKey, model, system, messages }) {
 }
 
 export async function generateAiReply(
-  { settings = {}, contact = {}, history = [], inboundText = "" },
+  // shorten: { text, maxLength } asks for a shorter version of an earlier reply.
+  { settings = {}, contact = {}, history = [], inboundText = "", shorten = null },
   deps = {}
 ) {
   const callModel = deps.callModel || defaultCallModel;
 
-  const system = buildSystemPrompt(settings, contact);
+  let system = buildSystemPrompt(settings, contact);
+  if (shorten) system += `\n\n${buildShortenInstruction(shorten)}`;
   const messages = buildMessages(history, inboundText);
 
   const provider = settings.provider || "openai";
