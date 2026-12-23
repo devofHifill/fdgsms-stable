@@ -122,6 +122,13 @@ export async function handleInboundSMS(req, res) {
       return res.status(200).send("OK");
     }
 
+    // 🛑 Compliance keywords take precedence over normal reply handling.
+    // The app sends no confirmation reply — carrier-level Advanced Opt-Out
+    // handles the legally required STOP/START responses. A STOP is applied
+    // before anything is saved, so no failure further down can lose it.
+    const keyword = classifyInboundKeyword(text);
+    const optOut = keyword === "stop" ? await applyOptOut(contact) : null;
+
     let inboundMessage;
     try {
       inboundMessage = await SMSMessage.create({
@@ -173,13 +180,8 @@ export async function handleInboundSMS(req, res) {
       }
     );
 
-    // 🛑 Compliance keywords take precedence over normal reply handling.
-    // The app sends no confirmation reply — carrier-level Advanced Opt-Out
-    // handles the legally required STOP/START responses.
-    const keyword = classifyInboundKeyword(text);
-
-    if (keyword === "stop") {
-      const { stoppedEnrollments } = await applyOptOut(contact);
+    if (optOut) {
+      const { stoppedEnrollments } = optOut;
 
       await createSystemLog({
         level: "info",

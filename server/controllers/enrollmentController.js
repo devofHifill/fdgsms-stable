@@ -441,10 +441,30 @@ export async function updateEnrollmentStatus(req, res) {
       return res.status(400).json({ message: "Invalid status" });
     }
 
+    const current = await Enrollment.findById(id).lean();
+    if (!current) {
+      return res.status(404).json({ message: "Enrollment not found" });
+    }
+
     const update = { status };
     if (status === "active") {
-      update.nextSendAt = new Date();
+      // currentStep stays on the last step once a contact has finished, so
+      // resuming would send them that last text a second time.
+      if (current.status === "completed") {
+        return res.status(400).json({
+          message: "This contact has finished the campaign, so there is nothing to resume.",
+        });
+      }
       update.stopReason = "";
+      if (current.status === "paused" && current.awaitingDelivery?.messageId) {
+        // Paused while the last text was still out for delivery: go back to
+        // waiting. The delivery sweep then schedules the next step with its
+        // full delay instead of sending it right now.
+        update.nextSendAt = null;
+      } else {
+        update.nextSendAt = new Date();
+        update["awaitingDelivery.messageId"] = null;
+      }
     } else if (status === "paused") {
       update.nextSendAt = null;
       update.stopReason = "manual_pause";
