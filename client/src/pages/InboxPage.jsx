@@ -140,6 +140,7 @@ const STOP_REASON_LABELS = {
   invalid_phone: "phone number isn't valid",
   non_sms_number: "number can't receive texts",
   send_failed: "sending failed",
+  send_not_recorded: "text was sent but couldn't be saved",
 };
 
 function stopReasonLabel(reason) {
@@ -235,6 +236,10 @@ export default function InboxPage() {
   const messagesEndRef = useRef(null);
   const pollingLockRef = useRef(false);
   const shouldScrollToBottomRef = useRef(false);
+  // The contact on screen now. A slow answer for the one before it is dropped
+  // rather than shown (or merged) under the wrong name.
+  const activeContactRef = useRef(null);
+  const draftIdRef = useRef(null);
 
   const scrollToBottom = useCallback((behavior = "smooth") => {
     messagesEndRef.current?.scrollIntoView({
@@ -246,9 +251,10 @@ export default function InboxPage() {
   async function loadEnrollment(contactId) {
     try {
       const data = await apiFetch(`/enrollments/contact/${contactId}`);
+      if (activeContactRef.current !== contactId) return;
       setEnrollment(data || null);
     } catch {
-      setEnrollment(null);
+      if (activeContactRef.current === contactId) setEnrollment(null);
     }
   }
 
@@ -298,8 +304,11 @@ export default function InboxPage() {
         if (!items.length) return null;
         if (!prev) return hasRoomForBothPanes() ? items[0] : null;
 
+        // Not in the list any more (a new text can move it out of the date
+        // filter): stay on it. Jumping to another contact would leave a
+        // half-typed reply addressed to the wrong person.
         const matched = items.find((item) => item._id === prev._id);
-        return matched || items[0];
+        return matched || prev;
       });
     } catch (err) {
       setError(err.message || "Failed to load conversations");
@@ -325,6 +334,7 @@ export default function InboxPage() {
         const nearBottomBeforeUpdate = isNearBottom(messagesContainerRef.current);
 
         const data = await apiFetch(`/conversations/${contactId}/messages`);
+        if (activeContactRef.current !== contactId) return;
         const items = Array.isArray(data.items) ? data.items : [];
 
         setMessages((prev) => {
@@ -357,6 +367,7 @@ export default function InboxPage() {
       if (!conv?.contactId) return;
 
       setError("");
+      activeContactRef.current = conv.contactId;
       setActive(conv);
       shouldScrollToBottomRef.current = true;
 
@@ -392,7 +403,7 @@ export default function InboxPage() {
           }),
         });
 
-        if (res?.item) {
+        if (res?.item && activeContactRef.current === active.contactId) {
           setMessages((prev) => mergeMessages(prev, [res.item]));
           shouldScrollToBottomRef.current = true;
         }
@@ -630,6 +641,7 @@ export default function InboxPage() {
 
   const loadDrafts = useCallback(async (contactId) => {
     if (!contactId) {
+      draftIdRef.current = null;
       setDraft(null);
       setDraftText("");
       return;
@@ -641,8 +653,14 @@ export default function InboxPage() {
         items.find(
           (d) => String(d.contactId?._id || d.contactId) === String(contactId)
         ) || null;
+      if (activeContactRef.current !== contactId) return;
       setDraft(mine);
-      setDraftText(mine?.result?.text || "");
+      // This runs on every poll: only fill the box for a different draft, or
+      // it would wipe the edits being typed into it.
+      if ((mine?._id || null) !== draftIdRef.current) {
+        draftIdRef.current = mine?._id || null;
+        setDraftText(mine?.result?.text || "");
+      }
     } catch {
       /* drafts are optional — ignore */
     }
@@ -798,6 +816,7 @@ export default function InboxPage() {
   }, [loadConversations, loadTemplates]);
 
   useEffect(() => {
+    activeContactRef.current = active?.contactId || null;
     if (!active?.contactId) {
       setMessages([]);
       setEnrollment(null);
@@ -1445,7 +1464,7 @@ export default function InboxPage() {
                         >
                           Pause
                         </button>
-                      ) : (
+                      ) : enrollment.status === "completed" ? null : (
                         <button
                           type="button"
                           onClick={() => changeEnrollmentStatus("active")}

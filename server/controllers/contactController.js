@@ -80,7 +80,6 @@ export async function getContacts(req, res) {
 
     return res.status(200).json({
       items,
-      filters: { enrolled },
       pagination: {
         page,
         limit,
@@ -92,6 +91,7 @@ export async function getContacts(req, res) {
       filters: {
         search,
         status: status || "all",
+        enrolled,
       },
     });
   } catch (error) {
