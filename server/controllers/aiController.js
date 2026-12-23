@@ -215,7 +215,26 @@ export async function approveDraft(req, res) {
       return res.status(400).json({ message: "Draft has no text to send" });
     }
 
-    const response = await sendSMS({ to: contact.normalizedPhone, body });
+    // Take the draft before sending, so a double click (or two people) can't
+    // both send it. Given back below if Twilio doesn't take the text.
+    const claimed = await AiReplyJob.findOneAndUpdate(
+      { _id: job._id, decision: job.decision, outboundMessageId: null },
+      { $set: { decision: "sent" } }
+    );
+    if (!claimed) {
+      return res.status(400).json({ message: "This job is not a pending draft" });
+    }
+
+    let response;
+    try {
+      response = await sendSMS({ to: contact.normalizedPhone, body });
+    } catch (sendError) {
+      await AiReplyJob.updateOne(
+        { _id: job._id, outboundMessageId: null },
+        { $set: { decision: job.decision } }
+      );
+      throw sendError;
+    }
 
     const message = await SMSMessage.create({
       contactId: contact._id,
@@ -276,7 +295,7 @@ export async function rejectDraft(req, res) {
     if (!job) {
       return res.status(404).json({ message: "Draft not found" });
     }
-    if (job.outboundMessageId) {
+    if (job.outboundMessageId || job.decision === "sent") {
       return res.status(400).json({ message: "This draft was already sent" });
     }
 

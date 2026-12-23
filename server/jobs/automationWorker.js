@@ -137,6 +137,17 @@ function computeNextSendAtFromStep(step, baseDate = new Date()) {
   return new Date(baseDate.getTime() + delayHours * 60 * 60 * 1000);
 }
 
+// Can this campaign send anything right now? Paused and completed campaigns
+// can't, nor can one before its start or on a non-sending day.
+function canSendNow(campaign, now, timeZone) {
+  return (
+    campaign.isActive &&
+    campaign.state !== "completed" &&
+    hasStarted(campaign, now) &&
+    isSendingDay(campaign, now, timeZone)
+  );
+}
+
 async function automationCycle() {
   const now = new Date();
 
@@ -194,30 +205,34 @@ async function automationCycle() {
       await logPlatformLimitOnce(since, platformLimit);
       return;
     }
-    // Keep enough of the day's remaining texts for follow-ups that are due,
-    // so people already in a sequence aren't left hanging (Q4c).
-    const followUpsDue =
-      platformRemaining === Infinity
-        ? 0
-        : await Enrollment.countDocuments({ ...dueFilter, currentStep: { $gt: 1 } });
     const campaignsById = new Map(
       (await Campaign.find({ _id: { $in: dueCampaignIds } })).map((c) => [String(c._id), c])
     );
+    // Keep enough of the day's remaining texts for follow-ups that are due,
+    // so people already in a sequence aren't left hanging (Q4c). Only campaigns
+    // that can send now count: a paused campaign's contacts stay "due" for as
+    // long as it is paused, and would otherwise hold the whole day's allowance
+    // and stop every other campaign from starting new contacts.
+    const sendableIds = [...campaignsById.values()]
+      .filter((c) => canSendNow(c, now, settings.timezone))
+      .map((c) => c._id);
+    const followUpsDue =
+      platformRemaining === Infinity
+        ? 0
+        : await Enrollment.countDocuments({
+            ...dueFilter,
+            campaignId: { $in: sendableIds },
+            currentStep: { $gt: 1 },
+          });
 
     for (const dueCampaignId of dueCampaignIds) {
       const campaignDoc = campaignsById.get(String(dueCampaignId)) || null;
 
       // Paused campaign (isActive=false): hold its contacts without touching
       // them, so they resume cleanly when the campaign is resumed.
-      if (campaignDoc && !campaignDoc.isActive) continue;
-
       // Campaign plan C4: completed campaigns send nothing; nothing goes out
       // before the start or on a non-sending day (it waits for the next one).
-      if (campaignDoc) {
-        if (campaignDoc.state === "completed") continue;
-        if (!hasStarted(campaignDoc, now)) continue;
-        if (!isSendingDay(campaignDoc, now, settings.timezone)) continue;
-      }
+      if (campaignDoc && !canSendNow(campaignDoc, now, settings.timezone)) continue;
 
       const gapMs = campaignDoc ? effectiveGapMs(campaignDoc.gap, minGap) : 0;
       if (gapNotElapsed(campaignDoc, gapMs, now)) continue;
@@ -527,6 +542,7 @@ async function automationCycle() {
         enrollment.nextSendAt = claimed.nextSendAt;
 
         let renderedBody = currentStep.body;
+        let accepted = null; // Twilio's response, once it has taken the text
 
         try {
           const templateVariables = buildContactTemplateVariables(contact);
@@ -536,6 +552,7 @@ async function automationCycle() {
             to: contact.normalizedPhone,
             body: renderedBody,
           });
+          accepted = response;
           const sentMessage = await SMSMessage.create({
             contactId: contact._id,
             phone: contact.phone,
@@ -606,6 +623,41 @@ async function automationCycle() {
             },
           });
         } catch (sendError) {
+          // The text went out and only saving it failed. Treating that as a
+          // failed send would text the same person again in an hour, so stop
+          // here: without the saved message the delivery report can't be
+          // matched, and the next step couldn't be scheduled anyway.
+          if (accepted) {
+            const reason = sendError.message || "unknown error";
+            await Enrollment.updateOne(
+              { _id: enrollment._id, status: "active" },
+              {
+                $set: {
+                  status: "stopped",
+                  stopReason: "send_not_recorded",
+                  lastError: `Text was sent but could not be saved: ${reason}`,
+                  lastSentAt: new Date(),
+                  nextSendAt: null,
+                },
+              }
+            );
+            await createSystemLog({
+              level: "error",
+              category: "automation",
+              event: "automation_send_not_recorded",
+              message: "Text was sent but could not be saved; contact stopped so it isn't sent twice",
+              contactId: contact._id,
+              enrollmentId: enrollment._id,
+              campaignId: campaign._id,
+              metadata: {
+                providerMessageSid: accepted.sid || "",
+                stepNumber: currentStep.stepNumber,
+                error: reason,
+              },
+            });
+            continue;
+          }
+
           enrollment.failureCount = (enrollment.failureCount || 0) + 1;
           enrollment.lastError = sendError.message || "Send failed";
 

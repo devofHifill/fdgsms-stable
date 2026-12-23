@@ -273,18 +273,24 @@ export async function sendManualMessage(req, res) {
   }
 }
 
+const RETRYABLE_STATUSES = ["failed", "undelivered"];
+
 // Retry a failed outbound message — re-sends the same body and updates the record.
 export async function retryMessage(req, res) {
   try {
     const { id } = req.params;
 
-    const message = await SMSMessage.findById(id);
+    let message = await SMSMessage.findById(id);
     if (!message) {
       return res.status(404).json({ message: "Message not found" });
     }
 
     if (message.direction !== "outbound") {
       return res.status(400).json({ message: "Only outbound messages can be retried" });
+    }
+
+    if (!RETRYABLE_STATUSES.includes(message.status)) {
+      return res.status(400).json({ message: "Only a text that failed can be retried" });
     }
 
     const contact = await Contact.findOne({
@@ -308,6 +314,16 @@ export async function retryMessage(req, res) {
       return res.status(403).json({
         message: `${dnt.warning} Manual texts to it are blocked in Settings.`,
       });
+    }
+
+    // Take the message before sending, so a double click can't send it twice.
+    message = await SMSMessage.findOneAndUpdate(
+      { _id: message._id, status: { $in: RETRYABLE_STATUSES } },
+      { $set: { status: "queued" } },
+      { returnDocument: "after" }
+    );
+    if (!message) {
+      return res.status(409).json({ message: "This text is already being retried" });
     }
 
     try {

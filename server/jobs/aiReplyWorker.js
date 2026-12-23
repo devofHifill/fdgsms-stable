@@ -288,7 +288,17 @@ export async function processAiReplyJob(
   // Latest messages (returned oldest first) for context.
   const history = await getRecentAiHistory(contact._id);
 
-  const request = { settings, contact, history, inboundText: inbound.body };
+  const request = {
+    settings,
+    contact,
+    history,
+    // Usually already in the history. Passing it again would put it after
+    // anything the customer has written since, and the AI would answer the
+    // older text. Held overnight jobs make that common.
+    inboundText: history.some((m) => String(m._id) === String(inbound._id))
+      ? ""
+      : inbound.body,
+  };
 
   let reply;
   try {
@@ -355,7 +365,23 @@ export async function processAiReplyJob(
     }
   }
 
-  // Writing the reply takes seconds; a keyword may have arrived meanwhile.
+  // Writing the reply takes seconds. A STOP, a takeover or an AI-off that
+  // arrived meanwhile must win, so check the gate again on fresh data.
+  const [freshContact, freshConversation] = await Promise.all([
+    Contact.findById(contact._id),
+    Conversation.findOne({ contactId: contact._id }),
+  ]);
+  const recheck = evaluateInboundAiEligibility({
+    contact: freshContact,
+    conversation: freshConversation,
+    settings,
+    toNumber,
+  });
+  if (!freshContact || !recheck.eligible) {
+    return skip(job, freshContact ? recheck.reason : "missing_contact_or_message");
+  }
+
+  // Same for an escalation keyword.
   if (await findKeyword()) {
     return holdForHuman(job, reply, "escalated", "escalation_keyword");
   }
@@ -367,8 +393,10 @@ export async function processAiReplyJob(
     : "";
   const body = `${formatted}${signature}`.trim();
 
+  let accepted = null; // Twilio's response, once it has taken the text
   try {
     const response = await sendSMS({ to: contact.normalizedPhone, body });
+    accepted = response;
 
     const message = await SMSMessage.create({
       contactId: contact._id,
@@ -418,6 +446,20 @@ export async function processAiReplyJob(
       },
     });
   } catch (sendErr) {
+    // The reply went out and only saving it failed: a retry would text twice.
+    if (accepted) {
+      const error = `Reply was sent but could not be saved: ${sendErr.message || "unknown error"}`;
+      await finalize(job, { status: "completed", decision: "sent", error });
+      await createSystemLog({
+        level: "error",
+        category: "ai",
+        event: "ai_reply_not_recorded",
+        message: error,
+        contactId: contact._id,
+        metadata: { jobId: String(job._id), providerMessageSid: accepted.sid || "" },
+      });
+      return;
+    }
     return retryOrFail(job, settings, sendErr.message || "AI send failed");
   }
 }
