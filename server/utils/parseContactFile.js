@@ -1,7 +1,12 @@
 import fs from "fs";
 import path from "path";
-import XLSX from "xlsx";
+import * as XLSX from "xlsx";
+import * as cptable from "xlsx/dist/cpexcel.full.mjs";
 import { parse } from "csv-parse/sync";
+
+// The ES module build of xlsx leaves these tables out. Without them, names in
+// old .xls files saved in a non-Unicode codepage come out garbled.
+XLSX.set_cptable(cptable);
 
 // Contact fields a file column can be mapped to.
 export const MAPPABLE_FIELDS = [
@@ -46,7 +51,8 @@ function readRawRows(filePath) {
   }
 
   if (ext === ".xlsx" || ext === ".xls") {
-    const workbook = XLSX.readFile(filePath);
+    // Not XLSX.readFile: the ES module build has no file system access.
+    const workbook = XLSX.read(fs.readFileSync(filePath));
     const firstSheet = workbook.SheetNames[0];
     const sheet = workbook.Sheets[firstSheet];
     return XLSX.utils.sheet_to_json(sheet, { defval: "" });
