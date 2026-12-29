@@ -21,6 +21,9 @@ import { createSystemLog } from "../services/systemLogService.js";
 import { resolveContactSmsEligibility } from "../services/phoneIntelligenceService.js";
 import { checkDoNotText } from "../services/doNotTextService.js";
 
+const NOT_SAVED_WARNING =
+  "It couldn't be saved here, so its status may not update. Don't send it again.";
+
 export async function sendManualMessage(req, res) {
   try {
     const { contactId, body } = req.body;
@@ -194,6 +197,24 @@ export async function sendManualMessage(req, res) {
         ...(dnt.warning ? { warning: dnt.warning } : {}),
       });
     } catch (error) {
+      // Twilio took the text and only saving it failed. Showing it as failed
+      // would invite a retry, which texts the same person twice.
+      if (providerResponse) {
+        await createSystemLog({
+          level: "error",
+          category: "sms",
+          event: "manual_send_not_recorded",
+          message: `Text was sent but could not be saved: ${error.message || "unknown error"}`,
+          contactId: contact._id,
+          metadata: { providerMessageSid: providerResponse.sid || "" },
+        });
+        return res.status(200).json({
+          message: "SMS sent successfully",
+          item: savedMessage,
+          warning: [dnt.warning, savedMessage ? "" : NOT_SAVED_WARNING].filter(Boolean).join(" "),
+        });
+      }
+
       savedMessage = await SMSMessage.create({
         contactId: contact._id,
         phone: contact.phone,
@@ -326,8 +347,9 @@ export async function retryMessage(req, res) {
       return res.status(409).json({ message: "This text is already being retried" });
     }
 
+    let providerResponse = null;
     try {
-      const providerResponse = await sendSMS({
+      providerResponse = await sendSMS({
         to: contact.normalizedPhone,
         body: message.body,
       });
@@ -357,6 +379,24 @@ export async function retryMessage(req, res) {
         ...(dnt.warning ? { warning: dnt.warning } : {}),
       });
     } catch (error) {
+      // Sent, only saving it failed: leave it "queued" (set above), because
+      // "failed" would offer another retry and text the same person twice.
+      if (providerResponse) {
+        await createSystemLog({
+          level: "error",
+          category: "sms",
+          event: "message_retry_not_recorded",
+          message: `Text was resent but could not be saved: ${error.message || "unknown error"}`,
+          contactId: contact._id,
+          metadata: { messageId: id, providerMessageSid: providerResponse.sid || "" },
+        });
+        return res.status(200).json({
+          message: "Message resent",
+          item: message,
+          warning: [dnt.warning, NOT_SAVED_WARNING].filter(Boolean).join(" "),
+        });
+      }
+
       message.status = "failed";
       message.errorCode = error.code ? String(error.code) : "";
       message.errorMessage = error.message || "Retry failed";
