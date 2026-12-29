@@ -463,6 +463,18 @@ export async function updateEnrollmentStatus(req, res) {
         update.nextSendAt = null;
       } else {
         update.nextSendAt = new Date();
+        if (current.stopReason === "send_not_recorded") {
+          // Already on the next step (see updateAfterUnsavedSend): keep its
+          // delay, counted from when the unsaved text went out.
+          const { delayMs, notBefore } = current.awaitingDelivery || {};
+          update.nextSendAt = new Date(
+            Math.max(
+              Date.now(),
+              new Date(current.lastSentAt || 0).getTime() + (Number(delayMs) || 0),
+              new Date(notBefore || 0).getTime()
+            )
+          );
+        }
         update["awaitingDelivery.messageId"] = null;
       }
     } else if (status === "paused") {

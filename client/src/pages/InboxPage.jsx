@@ -614,6 +614,7 @@ export default function InboxPage() {
           prev.map((m) => (m._id === messageId ? data.item : m))
         );
       }
+      if (data?.warning) setNotice(`Sent. ${data.warning}`);
     } catch (err) {
       setError(err.message || "Retry failed");
     }

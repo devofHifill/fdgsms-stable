@@ -148,6 +148,36 @@ function canSendNow(campaign, now, timeZone) {
   );
 }
 
+// Twilio took the text but saving it failed. Move the contact past that step,
+// so nothing (a later run, or someone clicking Resume) sends it again. They are
+// stopped rather than left waiting: without the saved message the delivery
+// report can't be matched, so the next step would never be scheduled. Its delay
+// is kept for Resume.
+export function updateAfterUnsavedSend(campaign, step, error, now = new Date()) {
+  const nextStep = getNextStep(campaign, step.stepNumber);
+  const update = {
+    nextSendAt: null,
+    lastSentAt: now,
+    lastError: `Text was sent but could not be saved: ${error?.message || "unknown error"}`,
+  };
+  if (!nextStep) return { ...update, status: "completed", completedAt: now };
+
+  const wait = waitForStep(nextStep);
+  return {
+    ...update,
+    status: "stopped",
+    stopReason: "send_not_recorded",
+    currentStep: Number(nextStep.stepNumber),
+    awaitingDelivery: {
+      messageId: null,
+      stepNumber: null,
+      sentAt: null,
+      delayMs: wait.delayMs,
+      notBefore: wait.notBefore,
+    },
+  };
+}
+
 async function automationCycle() {
   const now = new Date();
 
@@ -624,35 +654,24 @@ async function automationCycle() {
           });
         } catch (sendError) {
           // The text went out and only saving it failed. Treating that as a
-          // failed send would text the same person again in an hour, so stop
-          // here: without the saved message the delivery report can't be
-          // matched, and the next step couldn't be scheduled anyway.
+          // failed send would text the same person again in an hour.
           if (accepted) {
-            const reason = sendError.message || "unknown error";
             await Enrollment.updateOne(
               { _id: enrollment._id, status: "active" },
-              {
-                $set: {
-                  status: "stopped",
-                  stopReason: "send_not_recorded",
-                  lastError: `Text was sent but could not be saved: ${reason}`,
-                  lastSentAt: new Date(),
-                  nextSendAt: null,
-                },
-              }
+              { $set: updateAfterUnsavedSend(campaign, currentStep, sendError) }
             );
             await createSystemLog({
               level: "error",
               category: "automation",
               event: "automation_send_not_recorded",
-              message: "Text was sent but could not be saved; contact stopped so it isn't sent twice",
+              message: "Text was sent but could not be saved; contact moved past it so it isn't sent twice",
               contactId: contact._id,
               enrollmentId: enrollment._id,
               campaignId: campaign._id,
               metadata: {
                 providerMessageSid: accepted.sid || "",
                 stepNumber: currentStep.stepNumber,
-                error: reason,
+                error: sendError.message || "unknown error",
               },
             });
             continue;
