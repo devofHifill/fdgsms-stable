@@ -103,6 +103,26 @@ button, input, select, textarea { font: inherit; }
 ::selection { background: var(--primary-tint); }
 :focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-sm); }
 
+/* Scrollbars: one slim, trackless style for every scrolling area, with the same
+   #141c27 thumb in both themes.
+   Chrome, Edge and Safari use the ::-webkit- rules, because scrollbar-width /
+   scrollbar-color leave arrow buttons on Windows and, once set, switch the
+   ::-webkit- rules off. So only browsers without them (Firefox) get the
+   standard properties.
+   The transparent border makes a 10px bar draw a 4px thumb (6px on hover), so
+   it looks slim but is still easy to grab. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  min-width: 40px; min-height: 40px;
+  border: 3px solid transparent; border-radius: var(--r-pill);
+  background: #141c27 content-box;
+}
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 2px; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: #141c27 transparent; }
+}
+
 /* ---------------------------------------------------------
    3. App shell + sidebar (AppLayout)
    --------------------------------------------------------- */
@@ -1139,6 +1159,9 @@ a.list-row + a.list-row { margin-top: var(--s2); }
   .sidebar-clock .clock-zone { display: none; }
   .sidebar-clock .clock-zone-short { display: block; font-size: 10px; font-weight: 500; color: var(--muted); }
   .nav-group-title { display: none; }
+  /* Room for the scrollbar on both sides, so the icons stay centred with or
+     without it; the smaller padding gives that room back to the links. */
+  .sidebar-nav { scrollbar-gutter: stable both-edges; padding-inline: var(--s1); }
   .sidebar-nav a { justify-content: center; padding: 11px 0; }
   .nav-label, .nav-badge { display: none; }
   .sidebar-nav a.active::before { left: 0; }
